@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07090a">
+<title>Chernobyl: Exclusion Zone</title>
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="c"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="vignetteMask"></div>
+    <div id="dmgDir"></div>
+    <div id="compass"><div id="compassStrip"></div><div id="compassMark"></div><div id="compassNeedle"></div></div>
+    <div id="dosimeter">
+      <div class="dosi-top"><span class="dosi-icon">☢</span><span id="radRate">0.12</span><span id="radUnit">µSv/h</span></div>
+      <div class="dosi-bar"><div id="radDoseBar"></div></div>
+      <div class="dosi-lbl">ABSORBED DOSE <span id="radDose">0</span> mSv</div>
+    </div>
+    <div id="objective"><div class="obj-title" id="objTitle"></div><div class="obj-text" id="objText"></div><div class="obj-dist" id="objDist"></div></div>
+    <div id="notify"></div>
+    <div id="vitals">
+      <div class="vital"><span class="vlbl">HP</span><div class="bar"><div id="hpBar"></div><div id="hpMax"></div></div></div>
+      <div class="vital"><span class="vlbl">ST</span><div class="bar thin"><div id="stBar"></div></div></div>
+      <div id="quick"><span id="qMed">✚ 0</span><span id="qRad">☢ 0</span><span id="qNade">◉ 0</span><span id="qMask" class="dim">MASK</span></div>
+    </div>
+    <div id="ammo"><div id="wName"></div><div class="ammo-row"><span id="aMag">0</span><span class="sep">/</span><span id="aRes">0</span></div></div>
+    <div id="cross"><i></i><i></i><i></i><i></i></div>
+    <div id="hitmark"></div>
+    <div id="prompt"></div>
+    <div id="searchBar"><div id="searchFill"></div></div>
+    <div id="subs"></div>
+    <div id="scope"></div>
+    <div id="hint"></div>
+    <div id="bossBar" class="hidden"><div class="boss-name" id="bossName">THE SHEPHERD</div><div class="bar"><div id="bossFill"></div></div></div>
+  </div>
+
+  <!-- touch controls -->
+  <div id="touch" class="hidden">
+    <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
+    <div id="lookZone"></div>
+    <button class="tb" id="tFire" aria-label="Fire">FIRE</button>
+    <button class="tb" id="tAim" aria-label="Aim">AIM</button>
+    <button class="tb" id="tReload" aria-label="Reload">⟳</button>
+    <button class="tb" id="tJump" aria-label="Jump">⤒</button>
+    <button class="tb" id="tCrouch" aria-label="Crouch">⤓</button>
+    <button class="tb" id="tUse" aria-label="Use">USE</button>
+    <button class="tb" id="tWeap" aria-label="Switch weapon">⇄</button>
+    <button class="tb" id="tHeal" aria-label="Medkit">✚</button>
+    <button class="tb" id="tLight" aria-label="Flashlight">☀</button>
+    <button class="tb" id="tMask" aria-label="Gas mask">◎</button>
+    <button class="tb" id="tNade" aria-label="Grenade">◉</button>
+    <button class="tb small" id="tInv" aria-label="Inventory">BAG</button>
+    <button class="tb small" id="tMap" aria-label="Map">MAP</button>
+    <button class="tb small" id="tPause" aria-label="Pause">II</button>
+  </div>
+
+  <!-- panels -->
+  <div id="dialog" class="panel hidden">
+    <div class="dlg-name" id="dlgName"></div>
+    <div class="dlg-text" id="dlgText"></div>
+    <div class="dlg-choices" id="dlgChoices"></div>
+  </div>
+
+  <div id="inv" class="panel big hidden">
+    <div class="ph"><span>INVENTORY</span><button class="x" data-close="inv">✕</button></div>
+    <div class="inv-grid">
+      <div><h4>WEAPONS</h4><div id="invWeap"></div><h4>EQUIPMENT</h4><div id="invEquip"></div></div>
+      <div><h4>SUPPLIES</h4><div id="invItems"></div><h4>ARTIFACTS</h4><div id="invArt"></div></div>
+      <div><h4>JOURNAL</h4><div id="invQuest"></div><h4>DOCUMENTS</h4><div id="invNotes"></div></div>
+    </div>
+  </div>
+
+  <div id="trade" class="panel big hidden">
+    <div class="ph"><span id="tradeTitle">TRADE</span><span id="tradeCash" class="cash"></span><button class="x" data-close="trade">✕</button></div>
+    <div class="inv-grid two"><div><h4>BUY</h4><div id="tradeBuy"></div></div><div><h4>SELL / UPGRADE</h4><div id="tradeSell"></div></div></div>
+  </div>
+
+  <div id="mapPanel" class="panel big hidden">
+    <div class="ph"><span>ZONE MAP — 30 KM EXCLUSION ZONE</span><button class="x" data-close="mapPanel">✕</button></div>
+    <canvas id="mapCanvas" width="900" height="900"></canvas>
+  </div>
+
+  <div id="note" class="panel hidden">
+    <div class="ph"><span id="noteTitle"></span><button class="x" data-close="note">✕</button></div>
+    <div id="noteBody"></div>
+  </div>
+
+  <div id="menu" class="hidden">
+    <div class="menu-inner">
+      <div class="logo"><div class="l1">CHERNOBYL</div><div class="l2">EXCLUSION ZONE</div></div>
+      <div id="menuMain" class="menu-col">
+        <button class="mb" id="mContinue">CONTINUE</button>
+        <button class="mb" id="mNew">NEW GAME</button>
+        <button class="mb" id="mSettings">SETTINGS</button>
+        <button class="mb" id="mControls">CONTROLS</button>
+      </div>
+      <div id="menuSettings" class="menu-col hidden">
+        <label>LOOK SENSITIVITY <input type="range" id="sSens" min="0.2" max="3" step="0.05"></label>
+        <label>MASTER VOLUME <input type="range" id="sVol" min="0" max="1" step="0.05"></label>
+        <label>MUSIC VOLUME <input type="range" id="sMus" min="0" max="1" step="0.05"></label>
+        <label>GRAPHICS <select id="sQual"><option value="auto">AUTO</option><option value="low">LOW</option><option value="med">MEDIUM</option><option value="high">HIGH</option></select></label>
+        <label class="row">INVERT Y <input type="checkbox" id="sInv"></label>
+        <button class="mb" id="mBack1">BACK</button>
+      </div>
+      <div id="menuControls" class="menu-col hidden">
+        <div id="ctrlList"></div>
+        <button class="mb" id="mBack2">BACK</button>
+      </div>
+      <div class="menu-foot" id="menuFoot"></div>
+    </div>
+  </div>
+
+  <div id="cine" class="hidden"><div class="bar top"></div><div class="bar bot"></div></div>
+  <div id="titleCard" class="hidden"><div class="tc1" id="tc1"></div><div class="tc2" id="tc2"></div></div>
+  <div id="skip" class="hidden">TAP / CLICK TO SKIP ▸</div>
+  <div id="ending" class="hidden"><div class="end-inner"><div class="end-title" id="endTitle"></div><div class="end-text" id="endText"></div><div class="menu-col"><button class="mb" id="endRoam">CONTINUE EXPLORING</button><button class="mb" id="endNew">NEW GAME+</button></div></div></div>
+  <div id="death" class="hidden"><div class="end-inner"><div class="end-title">YOU DIED</div><div class="end-text" id="deathText"></div><div class="menu-col"><button class="mb" id="dRetry">RETRY FROM CHECKPOINT</button></div></div></div>
+
+  <div id="fade"></div>
+
+  <div id="loading">
+    <div class="load-inner">
+      <div class="logo"><div class="l1">CHERNOBYL</div><div class="l2">EXCLUSION ZONE</div></div>
+      <div class="load-bar"><div id="loadFill"></div></div>
+      <div id="loadText">PREPARING THE ZONE…</div>
+      <button id="startBtn" class="mb hidden">ENTER THE ZONE</button>
+      <div class="load-tip" id="loadTip"></div>
+    </div>
+  </div>
+  <div id="rotate" class="hidden">ROTATE YOUR DEVICE ⟲</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
