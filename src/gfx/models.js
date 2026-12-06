@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 // Photoscanned CC0 props (Poly Haven), pre-optimised: meshopt geometry + WebP textures.
 // Each model is flattened to a list of {geo, mat} parts in model space so it can be instanced.
@@ -21,12 +20,31 @@ function toFloat(geo) {
   }
   return geo;
 }
+// The Claude-artifact build ships each model as glTF JSON (meshopt decoded at build time, one buffer embedded as
+// base64), since that host does not serve .glb. It is turned back into a GLB in memory, so no data: URL is ever fetched (the embed's CSP may forbid that).
+const ARTIFACT = import.meta.env.VITE_ARTIFACT === '1';
+async function jsonToGlb(url) {
+  const json = await (await fetch(url)).json(); const uri = json.buffers[0].uri; delete json.buffers[0].uri;
+  const b64 = uri.slice(uri.indexOf(',') + 1), bin = atob(b64), bl = (bin.length + 3) & ~3, body = new Uint8Array(bl);
+  for (let i = 0; i < bin.length; i++) body[i] = bin.charCodeAt(i);
+  let js = new TextEncoder().encode(JSON.stringify(json)); const jl = (js.length + 3) & ~3;
+  const out = new Uint8Array(12 + 8 + jl + 8 + bl), dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+  dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true); out.fill(0x20, 20, 20 + jl); out.set(js, 20);
+  dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004e4942, true); out.set(body, 28 + jl);
+  return out.buffer;
+}
 export async function loadModels(q, onProgress) {
-  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  const loader = new GLTFLoader();
+  // the meshopt decoder compiles WebAssembly as soon as it is imported, which a strict CSP refuses: the artifact build
+  // decodes meshopt at build time and never imports it
+  if (!ARTIFACT) loader.setMeshoptDecoder((await import('three/examples/jsm/libs/meshopt_decoder.module.js')).MeshoptDecoder);
+  // artifact embed: decode textures through <img> (blob: images are allowed there; a fetch of a blob: URL may not be)
+  if (ARTIFACT) loader.register((parser) => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'artifact_img' }; });
   let done = 0;
   await Promise.all(LIST.map(async (n) => {
     try {
-      const gltf = await loader.loadAsync('models/' + n + '.glb'); gltf.scene.updateMatrixWorld(true);
+      const gltf = ARTIFACT ? await loader.parseAsync(await jsonToGlb('models/' + n + '.json'), 'models/') : await loader.loadAsync('models/' + n + '.glb'); gltf.scene.updateMatrixWorld(true);
       const parts = [];
       gltf.scene.traverse((o) => {
         if (!o.isMesh) return;

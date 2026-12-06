@@ -10,6 +10,9 @@ export const Input = {
   sens: 1, invertY: false, locked: false, touch: false, enabled: false, wheel: 0,
   joy: { id: -1, ox: 0, oy: 0, x: 0, y: 0 }, lookTouch: -1, fireTouch: -1, lastLX: 0, lastLY: 0, aimToggle: false, crouchToggle: false,
   onPointerUnlock: null, canvas: null,
+  // free-look fallback for embeds that refuse pointer lock (sandboxed iframes): the cursor turns the view,
+  // and holding it near a screen edge keeps turning. Only a refusal of a click-initiated request turns it on.
+  freeLook: false, mx: -1, my: -1, inWin: false, _gest: -1e9,
 
   init(canvas, touch) {
     this.canvas = canvas; this.touch = touch;
@@ -26,31 +29,42 @@ export const Input = {
     window.addEventListener('blur', () => { this.keys = Object.create(null); this.fire = false; this.aim = false; });
     canvas.addEventListener('mousedown', (e) => {
       if (this.touch) return;
-      if (!this.locked && this.enabled) this.lock();
+      if (!this.locked && this.enabled) { this._gest = performance.now(); this.lock(); }
       if (e.button === 0) this.fire = true;
       if (e.button === 2) this.aim = true;
     });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aim = false; });
     window.addEventListener('mousemove', (e) => {
       if (this.touch) return;
-      if (this.locked) { this.lookX += e.movementX || 0; this.lookY += e.movementY || 0; }
+      if (this.locked || (this.freeLook && this.enabled)) { this.lookX += e.movementX || 0; this.lookY += e.movementY || 0; }
+      this.mx = e.clientX; this.my = e.clientY; this.inWin = true;
     });
-    window.addEventListener('wheel', (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    document.addEventListener('mouseleave', () => { this.inWin = false; });
+    window.addEventListener('wheel', (e) => { if (this.locked || this.freeLook) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    document.addEventListener('pointerlockerror', () => this._lockFailed());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
-      this.locked = document.pointerLockElement === canvas;
+      this.locked = document.pointerLockElement === canvas; if (this.locked && this.freeLook) { this.freeLook = false; canvas.style.cursor = ''; }
       if (was && !this.locked) { this.fire = false; this.aim = false; this.onPointerUnlock && this.onPointerUnlock(); }
     });
     if (touch) this._initTouch();
   },
   lock() {
     if (this.touch || this.locked) return;
+    if (!this.canvas.requestPointerLock) { this._lockFailed(); return; }
+    const fail = () => this._lockFailed();
     try {
       const p = this.canvas.requestPointerLock({ unadjustedMovement: true });
-      if (p && p.catch) p.catch(() => { try { const p2 = this.canvas.requestPointerLock(); if (p2 && p2.catch) p2.catch(() => {}); } catch (e) {} });
-    } catch (e) { try { const p3 = this.canvas.requestPointerLock(); if (p3 && p3.catch) p3.catch(() => {}); } catch (e2) {} }
+      if (p && p.catch) p.catch(() => { try { const p2 = this.canvas.requestPointerLock(); if (p2 && p2.catch) p2.catch(fail); } catch (e) { fail(); } });
+    } catch (e) { try { const p3 = this.canvas.requestPointerLock(); if (p3 && p3.catch) p3.catch(fail); } catch (e2) { fail(); } }
+    // some sandboxes neither lock nor report an error
+    if (performance.now() - this._gest < 50) setTimeout(() => { if (!this.locked && performance.now() - this._gest < 1500) this._lockFailed(); }, 700);
+  },
+  _lockFailed() {
+    if (this.touch || this.locked || this.freeLook || performance.now() - this._gest > 1500) return; // only a refused click counts
+    this.freeLook = true; if (this.canvas) this.canvas.style.cursor = 'crosshair';
   },
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); },
   _initTouch() {
@@ -133,7 +147,11 @@ export const Input = {
   },
   aiming() { return this.touch ? this.aimToggle : this.aim; },
   take(name) { const v = this.edges[name]; if (v) this.edges[name] = false; return !!v; },
-  takeLook() { const x = this.lookX, y = this.lookY; this.lookX = 0; this.lookY = 0; return [x, y]; },
+  takeLook() {
+    if (this.freeLook && this.enabled && this.inWin && !this.locked) { const w = innerWidth, h = innerHeight, ex = w * 0.08, ey = h * 0.08;
+      if (this.mx < ex) this.lookX -= (1 - this.mx / ex) * 16; else if (this.mx > w - ex) this.lookX += (1 - (w - this.mx) / ex) * 16;
+      if (this.my < ey) this.lookY -= (1 - this.my / ey) * 8; else if (this.my > h - ey) this.lookY += (1 - (h - this.my) / ey) * 8; }
+    const x = this.lookX, y = this.lookY; this.lookX = 0; this.lookY = 0; return [x, y]; },
   takeWheel() { const w = this.wheel; this.wheel = 0; return w; },
   clearEdges() { this.edges = Object.create(null); this.lookX = 0; this.lookY = 0; this.wheel = 0; },
 };
