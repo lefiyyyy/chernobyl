@@ -157,9 +157,10 @@ export function buildOutdoor(q) {
     const g = new THREE.CylinderGeometry(span, span, len, 40, 1, true, 0, Math.PI);
     const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.PI * span / 6, uv.getY(i) * len / 6);
     xf(g, 0, 0, 0, 0, 0, Math.PI / 2); xf(g, 0, 0, 0, 0, 0, 0, 1, 1.05, 1); xf(g, n.x, -8, n.z, 0, 0, 0); g.clearGroups();
-    const nscMat = MAT.paintGrey.clone(); nscMat.side = THREE.DoubleSide; nscMat.color.set(0xb8bcbe); nscMat.metalness = 0.75; nscMat.roughness = 0.5;
+    const pt = nscPanels();
+    const nscMat = new THREE.MeshStandardMaterial({ map: pt, color: 0xd2d6d8, metalness: 0.35, roughness: 0.4, envMapIntensity: 1.2, side: THREE.DoubleSide }); // plain PBR (not the facade/window shader)
     batch.addRaw(g, nscMat, n.x, n.z);
-    const m2 = MAT.concreteDark.clone(); m2.side = THREE.DoubleSide;
+    const m2 = new THREE.MeshStandardMaterial({ map: pt, color: 0xaeb3b6, metalness: 0.1, roughness: 0.55, emissive: 0x23272a, side: THREE.DoubleSide }); // end walls: light steel cladding (emissive ~ sky bounce off the steel)
     for (const xx of [-len / 2, len / 2]) { const e = new THREE.CircleGeometry(span, 40, 0, Math.PI); const euv = e.attributes.uv; for (let i = 0; i < euv.count; i++) euv.setXY(i, euv.getX(i) * span / 4, euv.getY(i) * span / 4); xf(e, 0, 0, 0, 0, 0, 0, 1, 1.05, 1); xf(e, n.x + xx, -8, n.z, 0, xx < 0 ? -Math.PI / 2 : Math.PI / 2, 0); e.clearGroups(); batch.addRaw(e, m2, n.x, n.z); }
     world.add(n.x, 22, n.z, len / 2, 30, span * 0.95, 0, 'bld');
     foot.push([n.x - len / 2 - 4, n.z - span - 4, n.x + len / 2 + 4, n.z + span + 4]); }
@@ -251,7 +252,7 @@ export function buildOutdoor(q) {
   for (const w of WATER) { const g = new THREE.PlaneGeometry(w.x1 - w.x0 + 60, w.z1 - w.z0 + 60); g.rotateX(-Math.PI / 2); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w.x1 - w.x0) / 12, uv.getY(i) * (w.z1 - w.z0) / 12);
     const m = new THREE.Mesh(g, MAT.water); m.position.set((w.x0 + w.x1) / 2, w.y, (w.z0 + w.z1) / 2); m.receiveShadow = true; group.add(m); }
 
-  const meshes = batch.build(group, { shadow: true, receive: true }); kit.placer.build(group);
+  const meshes = batch.build(group, { shadow: true, receive: true }); kit.placer.build(group, { cell: 80 });
   area.static = meshes;
   // map boundary is enforced by radiation + collision walls
   for (const [x, z, hx, hz] of [[0, -HALF + 20, HALF, 2], [0, HALF - 20, HALF, 2], [-HALF + 20, 0, 2, HALF], [HALF - 20, 0, 2, HALF]]) world.add(x, 10, z, hx, 30, hz);
@@ -319,4 +320,15 @@ function buildTrees(q, terrain, foot, group, world) {
     out.push({ cx: c.cx, cz: c.cz, meshes: [im1, im2] });
   }
   return out;
+}
+
+// light stainless cladding panels of the New Safe Confinement (procedural; rust textures read as black in shade)
+function nscPanels() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#c9cdd0'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 16; i++) { const v = 196 + ((i * 37) % 23) - 11; x.fillStyle = `rgb(${v},${v + 3},${v + 6})`; x.fillRect(i * 16, 0, 16, 256); }
+  x.fillStyle = 'rgba(60,66,70,0.55)'; for (let i = 0; i < 16; i++) x.fillRect(i * 16, 0, 1.5, 256);
+  x.fillStyle = 'rgba(70,74,78,0.5)'; for (let j = 0; j < 4; j++) x.fillRect(0, j * 64, 256, 2);
+  for (let k = 0; k < 40; k++) { const sx = Math.random() * 256, sw = 2 + Math.random() * 6, a = 0.04 + Math.random() * 0.08; const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, `rgba(90,84,74,${a})`); g.addColorStop(1, 'rgba(90,84,74,0)'); x.fillStyle = g; x.fillRect(sx, Math.random() * 64, sw, 256); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }

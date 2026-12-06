@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAT, TEXC } from '../gfx/materials.js';
-import { box, cyl, sphere, capsule, xf, merge, torus } from '../gfx/geo.js';
+import { box, cyl, sphere, capsule, lathe, xf, merge, torus } from '../gfx/geo.js';
 import { maskGeometry, scanMaskParts } from '../world/props.js';
 import { MODELS } from '../gfx/models.js';
 import { Audio } from '../core/audio.js';
@@ -46,10 +46,13 @@ function mats() {
   if (MATS) return MATS;
   const glow = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(4), toneMapped: false, fog: false });
   MATS = {
-    flesh: new THREE.MeshStandardMaterial({ map: TEXC.flesh, roughness: 0.48, metalness: 0, color: 0xc8a8a0 }),
+    flesh: new THREE.MeshStandardMaterial({ map: TEXC.flesh, roughness: 0.62, metalness: 0, color: 0x8a7a70 }),
     pale: new THREE.MeshStandardMaterial({ map: TEXC.flesh, roughness: 0.4, metalness: 0, color: 0xe8e4dc }),
     rags: new THREE.MeshStandardMaterial({ map: MAT.cloth.map, color: 0x5a5448, roughness: 0.95 }),
     camo: new THREE.MeshStandardMaterial({ map: TEXC.camo, roughness: 0.92, color: 0x9a9a8a }),
+    camoOld: new THREE.MeshStandardMaterial({ map: TEXC.camo, roughness: 0.95, color: 0x7f8466 }),
+    hazmat: new THREE.MeshStandardMaterial({ map: MAT.cloth.map, roughness: 0.82, color: 0xa9ab9a }),
+    bloodCloth: new THREE.MeshStandardMaterial({ map: MAT.cloth.map, roughness: 0.55, color: 0x4a1410 }),
     gear: new THREE.MeshStandardMaterial({ color: 0x24261f, roughness: 0.6, metalness: 0.35 }),
     rubber: MAT.rubber, glass: MAT.glass, rust: MAT.rust, corium: MAT.corium,
     eyeY: glow(0xffd080), eyeR: glow(0xff3020), eyeW: glow(0xe0f0ff), eyeG: glow(0x80ff60), coreO: glow(0xff7a20),
@@ -58,6 +61,13 @@ function mats() {
 }
 
 // ----- humanoid template -----
+// tapered limb profiles [radius, t] from the far joint (t=0) up to the near joint (t=1); y runs from -len to 0
+const UARM = [[0.001, 0], [0.04, 0.02], [0.043, 0.14], [0.05, 0.45], [0.058, 0.7], [0.06, 0.86], [0.055, 0.97], [0.001, 1]];
+const FARM = [[0.001, 0], [0.029, 0.03], [0.031, 0.15], [0.041, 0.55], [0.047, 0.8], [0.043, 0.95], [0.001, 1]];
+const THIGH = [[0.001, 0], [0.058, 0.03], [0.064, 0.15], [0.076, 0.5], [0.086, 0.8], [0.086, 0.95], [0.001, 1]];
+const SHIN = [[0.001, 0], [0.037, 0.05], [0.041, 0.2], [0.057, 0.6], [0.056, 0.8], [0.05, 0.95], [0.001, 1]];
+const limb = (prof, len, sc) => lathe(prof.map(([r, t]) => [r * sc, -len * (1 - t)]), 14, 0.5);
+const TORSO = [[0.001, -0.02], [0.125, 0.0], [0.135, 0.07], [0.128, 0.16], [0.142, 0.24], [0.168, 0.33], [0.18, 0.41], [0.172, 0.48], [0.14, 0.53], [0.08, 0.565], [0.045, 0.575]];
 function humanoid(o) {
   const M = mats(); const r = new Rig(); const s = o.s || 1; const L = o.limb || 1;
   const hips = r.bone('hips', -1, 0, 0.95 * s * L, 0), spine = r.bone('spine', hips, 0, 0.18 * s, 0), chest = r.bone('chest', spine, 0, 0.24 * s, 0), neck = r.bone('neck', chest, 0, 0.26 * s, 0), head = r.bone('head', neck, 0, 0.08 * s, 0);
@@ -65,24 +75,27 @@ function humanoid(o) {
   const thL = r.bone('thL', hips, 0.1 * s, -0.04 * s, 0), shL = r.bone('shL', thL, 0, -0.44 * s * L, 0), thR = r.bone('thR', hips, -0.1 * s, -0.04 * s, 0), shR = r.bone('shR', thR, 0, -0.44 * s * L, 0);
   const cl = o.clothMat, sk = o.skinMat; const th = o.thin || 1, bulk = o.bulk || 1;
   // rounded anatomy: scaled capsules/spheres instead of boxes
-  r.part(hips, sphere(0.17 * s * bulk, 14, 10), cl, 0, 0.03 * s, 0, 0, 0, 0, 1.0, 0.62, 0.74);
-  r.part(spine, capsule(0.15 * s * bulk * th, 0.1 * s, 4, 14), o.torsoMat ?? cl, 0, 0.12 * s, 0, 0, 0, 0, 1, 1, 0.72);
-  r.part(chest, capsule(0.185 * s * bulk * th, 0.12 * s, 5, 16), o.torsoMat ?? cl, 0, 0.12 * s, 0, 0, 0, 0, 1.12, 1, 0.66);
-  r.part(chest, capsule(0.06 * s * bulk, 0.3 * s * bulk * th, 3, 10), o.torsoMat ?? cl, 0, 0.24 * s, -0.01 * s, 0, 0, Math.PI / 2, 1, 1, 0.9); // shoulder line
+  r.part(hips, sphere(0.16 * s * bulk, 16, 12), cl, 0, 0.0, 0, 0, 0, 0, 1.18, 0.78, 0.82);
+  // one continuous anatomical torso (waist -> chest -> shoulders), elliptical cross-section
+  r.part(spine, lathe(TORSO, 20, 0.6), o.torsoMat ?? cl, 0, -0.08 * s, 0, 0, 0, 0, 1.16 * s * bulk * th, s, 0.74 * s * bulk);
+  r.part(chest, capsule(0.055 * s * bulk, 0.26 * s * bulk * th, 3, 10), o.torsoMat ?? cl, 0, 0.19 * s, -0.01 * s, 0, 0, Math.PI / 2, 1, 1, 0.95); // trapezius / shoulder line
   r.part(neck, cyl(0.048 * s, 0.06 * s, 0.12 * s, 10), sk, 0, 0.0, 0);
   for (const [ua, fa, sx] of [[uaL, faL, 1], [uaR, faR, -1]]) {
     const A = o.arm || 1, AB = o.armBulk || 1;
     r.part(ua, sphere(0.07 * s * th * AB, 10, 8), o.sleeveMat ?? cl, 0, -0.02 * s, 0, 0, 0, 0, 1, 0.9, 1); // deltoid
-    r.part(ua, capsule(0.055 * s * th * AB, 0.2 * s * A, 4, 10), o.sleeveMat ?? cl, 0, -0.15 * s * A, 0);
-    r.part(fa, capsule(0.046 * s * th * AB, 0.21 * s * A, 4, 10), o.forearmMat ?? sk, 0, -0.16 * s * A, 0, 0, 0, 0, 1, 1, 0.85);
+    r.part(ua, limb(UARM, 0.3 * s * A, s * th * AB), o.sleeveMat ?? cl, 0, 0, 0, 0, 0, 0, 1, 1, 0.92);
+    r.part(fa, sphere(0.043 * s * th * AB, 10, 8), o.sleeveMat ?? cl); // elbow
+    r.part(fa, limb(FARM, 0.3 * s * A, s * th * AB), o.forearmMat ?? sk, 0, 0, 0, 0, 0, 0, 1, 1, 0.84);
     r.part(fa, capsule(0.032 * s * AB, 0.06 * s * (o.hand || 1), 3, 8), sk, 0, -0.34 * s * A - 0.04 * s * (o.hand || 1), 0.005, 0, 0, 0, 1.2, 1, 0.65);
     r.part(fa, capsule(0.013 * s, 0.04 * s, 2, 6), sk, 0.03 * sx * s, -0.35 * s * A, 0.025 * s, 0.4, 0, sx * 0.5); // thumb
     if (o.claws) for (let k = 0; k < 3; k++) r.part(fa, cyl(0.002 * s, 0.009 * s, 0.16 * s, 5), sk, (k - 1) * 0.025 * s, -0.48 * s * A, 0.02 * s, 0.3, 0, 0);
   }
+  if (o.beltMat !== undefined) { r.part(hips, cyl(0.168 * s * bulk, 0.168 * s * bulk, 0.05, 18), o.beltMat, 0, 0.07 * s, 0, 0, 0, 0, 1.12, 1, 0.8); r.part(hips, box(0.06, 0.045, 0.02), o.beltMat, 0, 0.07 * s, 0.135 * s * bulk); }
   for (const [t, sh] of [[thL, shL], [thR, shR]]) {
-    r.part(t, capsule(0.078 * s * th * bulk, 0.28 * s * L, 4, 12), o.legMat ?? cl, 0, -0.22 * s * L, 0, 0, 0, 0, 1, 1, 0.92);
-    r.part(sh, sphere(0.062 * s * th * bulk, 10, 8), o.legMat ?? cl, 0, 0, 0.01 * s); // knee
-    r.part(sh, capsule(0.058 * s * th * bulk, 0.3 * s * L, 4, 12), o.legMat ?? cl, 0, -0.22 * s * L, 0, 0, 0, 0, 1, 1, 0.9);
+    r.part(t, limb(THIGH, 0.44 * s * L, s * th * bulk), o.legMat ?? cl, 0, 0, 0, 0, 0, 0, 1, 1, 0.9);
+    r.part(t, box(0.035, 0.13, 0.11), o.legMat ?? cl, (t === thL ? 1 : -1) * 0.075 * s * bulk, -0.24 * s * L, 0.005); // cargo pocket
+    r.part(sh, sphere(0.058 * s * th * bulk, 10, 8), o.legMat ?? cl, 0, 0, 0.012 * s); // knee
+    r.part(sh, limb(SHIN, 0.42 * s * L, s * th * bulk), o.legMat ?? cl, 0, 0, 0, 0, 0, 0, 1, 1, 0.9);
     r.part(sh, capsule(0.055 * s, 0.15 * s, 4, 10), o.bootMat ?? cl, 0, -0.45 * s * L, 0.045 * s, Math.PI / 2, 0, 0, 1.05, 1, 0.72);
     r.part(sh, cyl(0.06 * s, 0.062 * s, 0.14 * s, 10), o.bootMat ?? cl, 0, -0.39 * s * L, 0);
   }
@@ -100,15 +113,25 @@ function template(kind) {
     if (hm) for (const [mg, mm] of hm) { ml.push(mm); r.part(B.head, mg, ml.length - 1, 0.0, 0.085, 0.035, 0.18, 0.12, -0.1, 1.08); }
     else r.part(B.head, box(0.1, 0.05, 0.08), 0, 0, 0.02, 0.06, 0.3, 0, 0);
     r.part(B.head, sphere(0.018, 6, 4), 2, 0.04, 0.12, 0.105); r.part(B.head, sphere(0.018, 6, 4), 2, -0.04, 0.12, 0.105);
-    r.part(B.chest, box(0.44, 0.12, 0.26), 1, 0, 0.0, 0); // torn shirt band
+    r.part(B.spine, lathe(TORSO.slice(1, 6).map(([a, b]) => [a + 0.012, b]), 18, 0.6), 1, 0, -0.08, 0, 0, 0.4, 0, 1.0, 1.0, 0.78); // torn shirt remnants
     for (let k = 0; k < 4; k++) r.part(B.chest, box(0.3, 0.012, 0.02), 0, 0, 0.06 + k * 0.045, 0.125); // ribs
     T = r.build(ml);
-  } else if (kind === 'raven' || kind === 'ally') {
-    const ml = [kind === 'ally' ? M.rags : M.camo, M.gear, M.rubber, M.glass];
-    const { r, B } = humanoid({ s: 1.02, clothMat: 0, skinMat: 1, forearmMat: 0, bulk: 1.05 });
-    r.part(B.chest, box(0.46, 0.34, 0.28), 1, 0, 0.12, 0); // vest
-    for (let k = 0; k < 3; k++) r.part(B.chest, box(0.08, 0.12, 0.05), 1, -0.12 + k * 0.12, 0.05, 0.16);
-    r.part(B.chest, box(0.3, 0.38, 0.14), 1, 0, 0.12, -0.2); // pack
+  } else if (kind === 'liquidator') {
+    // 1986-style protective suit, hood, rubber gloves/boots, gas mask — used for the dead
+    const ml = [M.hazmat, M.rubber, M.gear, M.bloodCloth];
+    const { r, B } = humanoid({ s: 1, clothMat: 0, skinMat: 1, forearmMat: 0, bootMat: 1, bulk: 1.1, beltMat: 1 });
+    r.part(B.head, sphere(0.135, 16, 12), 0, 0, 0.1, -0.012, 0, 0, 0, 1.05, 1.12, 1.1); // hood
+    const sm = scanMaskParts('old_gas_mask', 0); if (sm) for (const [mg, mm] of sm) { ml.push(mm); r.part(B.head, mg, ml.length - 1, 0, 0.075, 0.01, 0, 0, 0, 1.12); }
+    r.part(B.chest, box(0.07, 0.1, 0.03), 2, 0.07, 0.05, 0.16); // dosimeter
+    r.part(B.spine, lathe(TORSO.slice(1, 5).map(([a, b]) => [a + 0.008, b]), 18, 0.6), 3, 0, -0.06, 0, 0, 1.2, 0, 1.17, 1.0, 0.76); // blood-soaked front
+    T = r.build(ml);
+  } else if (kind === 'raven' || kind === 'ally' || kind === 'soldier') {
+    const ml = [kind === 'ally' ? M.rags : kind === 'soldier' ? M.camoOld : M.camo, M.gear, M.rubber, M.glass];
+    const { r, B } = humanoid({ s: 1.02, clothMat: 0, skinMat: 1, forearmMat: 0, bulk: 1.05, beltMat: 1, bootMat: 2 });
+    r.part(B.spine, lathe(TORSO.slice(2, 9).map(([a, b]) => [a + 0.022, b]), 20, 0.6), 1, 0, -0.08, 0, 0, 0, 0, 1.2, 1.0, 0.8); // plate carrier
+    for (let k = 0; k < 3; k++) r.part(B.spine, capsule(0.035, 0.07, 3, 8), 1, -0.1 + k * 0.1, 0.05, 0.14, 0, 0, 0, 1.1, 1, 0.7); // mag pouches
+    r.part(B.chest, capsule(0.13, 0.18, 4, 12), 1, 0, 0.06, -0.19, 0, 0, 0, 1.05, 1, 0.55); // backpack
+    for (const sx of [-1, 1]) r.part(B.shL === undefined ? B.thL : (sx > 0 ? B.shL : B.shR), sphere(0.06, 10, 8), 1, 0, 0.0, 0.05, 0, 0, 0, 1, 1, 0.7); // knee pads
     r.part(B.head, sphere(0.128, 18, 12, 0.5), 1, 0, 0.14, -0.015, 0, 0, 0, 1.06, 0.74, 1.12); // helmet
     r.part(B.head, cyl(0.135, 0.14, 0.02, 18), 1, 0, 0.115, -0.015, 0, 0, 0, 1.06, 1, 1.12); // helmet rim
     const sm = scanMaskParts('old_gas_mask', 0);
@@ -120,8 +143,9 @@ function template(kind) {
     }
     r.part(B.hips, capsule(0.07, 0.1, 3, 10), 1, 0.17, -0.02, 0.05, 0, 0, 0, 1, 1, 0.8); // mask canister bag
     // rifle in right hand (points forward +Z) — photoscanned bolt-action if available
-    const RF = MODELS.bolt_action_rifle_7_62;
-    if (RF) { for (const p of RF.parts) { ml.push(p.mat); r.part(B.faR, p.geo, ml.length - 1, 0, -0.39, 0.2, 0, -Math.PI / 2, 0, 0.95); } }
+    const RF = kind === 'soldier' ? null : MODELS.bolt_action_rifle_7_62;
+    if (kind === 'soldier') { /* the dead carry nothing — their rifles lie beside them */ }
+    else if (RF) { for (const p of RF.parts) { ml.push(p.mat); r.part(B.faR, p.geo, ml.length - 1, 0, -0.39, 0.2, 0, -Math.PI / 2, 0, 0.95); } }
     else { r.part(B.faR, box(0.05, 0.08, 0.7), 1, 0, -0.36, 0.22); r.part(B.faR, box(0.03, 0.15, 0.05), 1, 0, -0.44, 0.15, -0.3, 0, 0); r.part(B.faR, cyl(0.012, 0.012, 0.3, 6), 1, 0, -0.34, 0.68, Math.PI / 2, 0, 0); }
     T = r.build(ml);
   } else if (kind === 'wraith') {
@@ -478,6 +502,37 @@ class Enemy {
   }
 }
 const _m4 = new THREE.Matrix4();
+
+// ======================= static corpses =======================
+// A template is posed once, its rigid skinning is baked into plain geometry and registered as an instanceable model.
+const POSE = {
+  sit(B) { B.thL.rotation.set(-1.5, 0, 0.2); B.thR.rotation.set(-2.1, 0, -0.12); B.shL.rotation.x = 0.15; B.shR.rotation.x = 1.75;
+    B.spine.rotation.x = -0.22; B.chest.rotation.x = 0.3; B.neck.rotation.set(0.6, 0.2, 0.35); B.head.rotation.y = 0.25;
+    B.uaL.rotation.set(-0.35, 0, 0.12); B.faL.rotation.x = -0.95; B.uaR.rotation.set(-0.1, 0, -0.45); B.faR.rotation.x = -0.35; },
+  prone(B) { B.uaR.rotation.set(3.0, 0, -0.25); B.faR.rotation.x = -0.4; B.uaL.rotation.set(0.25, 0, 0.55); B.faL.rotation.x = -0.9; B.neck.rotation.set(0, 1.15, 0); B.thL.rotation.z = 0.12; B.thR.rotation.set(0.05, 0, -0.28); B.shR.rotation.x = 0.25; },
+  supine(B) { B.uaL.rotation.set(0, 0, 1.25); B.faL.rotation.x = -0.3; B.uaR.rotation.set(-0.2, 0, -0.75); B.faR.rotation.x = -0.9; B.neck.rotation.set(-0.25, 0.9, 0); B.thL.rotation.z = 0.2; B.thR.rotation.set(-0.45, 0, -0.1); B.shR.rotation.x = 0.85; },
+  curl(B) { B.thL.rotation.x = -1.25; B.thR.rotation.x = -1.0; B.shL.rotation.x = 1.45; B.shR.rotation.x = 1.55; B.spine.rotation.x = 0.35; B.chest.rotation.x = 0.3; B.neck.rotation.x = 0.55; B.uaL.rotation.x = -0.9; B.faL.rotation.x = -1.35; B.uaR.rotation.x = -0.7; B.faR.rotation.x = -1.6; },
+  slump(B) { POSE.sit(B); B.spine.rotation.x = 0.25; B.chest.rotation.x = 0.55; B.neck.rotation.set(0.75, -0.3, -0.2); B.uaL.rotation.set(-0.9, 0, 0.1); B.faL.rotation.x = -0.6; B.uaR.rotation.set(-0.9, 0, -0.1); B.faR.rotation.x = -0.7; },
+};
+const ROOT = { sit: [0, 0, 0], slump: [0, 0, 0], prone: [Math.PI / 2, 0, 0], supine: [-Math.PI / 2, 0, 0], curl: [0, 0, Math.PI / 2] };
+export function bakeCorpse(kind, pose) {
+  const key = 'corpse_' + kind + '_' + pose; if (MODELS[key]) return key;
+  const T = template(kind); const I = instantiate(T); POSE[pose](I.B); I.mesh.updateMatrixWorld(true);
+  const sk = I.mesh.skeleton; const bm = I.mesh.bindMatrix, bmi = I.mesh.bindMatrixInverse;
+  const Ms = sk.bones.map((b, i) => new THREE.Matrix4().copy(bmi).multiply(b.matrixWorld).multiply(sk.boneInverses[i]).multiply(bm));
+  const Ns = Ms.map((m) => new THREE.Matrix3().getNormalMatrix(m));
+  const geo = T.geo.clone(); const P = geo.attributes.position, N = geo.attributes.normal, SI = geo.attributes.skinIndex; const v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { const b = SI.getX(i); v.fromBufferAttribute(P, i).applyMatrix4(Ms[b]); P.setXYZ(i, v.x, v.y, v.z); if (N) { v.fromBufferAttribute(N, i).applyMatrix3(Ns[b]).normalize(); N.setXYZ(i, v.x, v.y, v.z); } }
+  geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
+  const R = ROOT[pose]; const rm = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(R[0], R[1], R[2])); geo.applyMatrix4(rm);
+  const hp = new THREE.Vector3().setFromMatrixPosition(I.B.hips.matrixWorld).applyMatrix4(rm);
+  geo.computeBoundingBox(); const bb = geo.boundingBox;
+  if (pose === 'sit' || pose === 'slump') geo.translate(-hp.x, -bb.min.y, -bb.min.z); else geo.translate(-hp.x, -bb.min.y + 0.005, -hp.z);
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+  MODELS[key] = { parts: [{ geo, mat: T.mats, name: key }], box: geo.boundingBox.clone() };
+  return key;
+}
+export function corpseMesh(kind, pose) { const k = bakeCorpse(kind, pose); const p = MODELS[k].parts[0]; const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = true; m.receiveShadow = true; return m; }
 
 // ======================= manager =======================
 export class Enemies {

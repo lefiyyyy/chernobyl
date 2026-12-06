@@ -91,7 +91,7 @@ function goldPanels() {
   const gb = x.createLinearGradient(0, N * 0.8, 0, N); gb.addColorStop(0, 'rgba(40,32,20,0)'); gb.addColorStop(1, 'rgba(40,32,20,0.5)'); x.fillStyle = gb; x.fillRect(0, N * 0.8, N, N * 0.2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   const tn = new THREE.CanvasTexture(n); tn.wrapS = tn.wrapT = THREE.RepeatWrapping; tn.anisotropy = 8;
-  return new THREE.MeshStandardMaterial({ map: t, normalMap: tn, normalScale: new THREE.Vector2(0.8, 0.8), color: 0xffffff, metalness: 0.85, roughness: 0.38, envMapIntensity: 1.2 });
+  return new THREE.MeshStandardMaterial({ map: t, normalMap: tn, normalScale: new THREE.Vector2(0.8, 0.8), color: 0xffffff, metalness: 0.7, roughness: 0.52, envMapIntensity: 1.1 });
 }
 function std(key, o = {}) {
   const t = TEX[key] || {};

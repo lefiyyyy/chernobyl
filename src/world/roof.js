@@ -2,6 +2,8 @@ import { MAT } from '../gfx/materials.js';
 import { box, cyl, xf } from '../gfx/geo.js';
 import { POI } from './mapdata.js';
 import * as P from './props.js';
+import { Decals, DC } from '../gfx/decals.js';
+import { bakeCorpse } from '../game/enemies.js';
 
 // Roof of the Unit 3 main block ("the roof next to the stack"): helicopter touchdown, warm-up fight,
 // stairwell head-house leading down into the plant.
@@ -12,13 +14,15 @@ export function buildRoof(area, kit, batch, world, group, base) {
   world.add((X0 + X1) / 2, Y - 0.22, (Z0 + Z1) / 2, (X1 - X0) / 2 + 0.2, 0.22, (Z1 - Z0) / 2 + 0.2, 0, 'roof');
   const vis = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { xf(g, x, y, z, rx, ry, rz); batch.addRaw(g, m, x, z); };
   const solid = (x, y, z, w, h, d, m, ts = 2, ry = 0) => { vis(box(w, h, d, ts), m, x, y, z, 0, ry, 0); world.add(x, y, z, w / 2, h / 2, d / 2, ry, 'roofprop'); };
+  // bitumen membrane over the whole roof (the building's own roof slab is moss-green concrete)
+  { const bm = MAT.asphalt.clone(); bm.color.setHex(0xd4cec4); bm.roughness = 0.9; vis(box(X1 - X0 - 0.4, 0.04, Z1 - Z0 - 0.4, 3.5), bm, (X0 + X1) / 2, Y - 0.015, (Z0 + Z1) / 2); }
   // parapet
   solid((X0 + X1) / 2, Y + 0.55, Z0 + 0.2, X1 - X0, 1.1, 0.4, MAT.dconc, 2.5);
   solid((X0 + X1) / 2, Y + 0.55, Z1 - 0.2, X1 - X0, 1.1, 0.4, MAT.dconc, 2.5);
   solid(X0 + 0.2, Y + 0.55, (Z0 + Z1) / 2, 0.4, 1.1, Z1 - Z0, MAT.dconc, 2.5);
   solid(X1 - 0.2, Y + 0.55, (Z0 + Z1) / 2, 0.4, 1.1, Z1 - Z0, MAT.dconc, 2.5);
   // bitumen patches & puddles
-  for (let i = 0; i < 26; i++) { const x = X0 + 6 + kit.r() * (X1 - X0 - 12), z = Z0 + 6 + kit.r() * (Z1 - Z0 - 12); if (x > 278 && x < 322 && z > 128 && z < 162) continue; vis(box(2 + kit.r() * 6, 0.02, 2 + kit.r() * 5, 3), kit.r() < 0.4 ? MAT.puddle : MAT.dconcDark, x, Y + 0.012, z, 0, kit.r() * 3, 0); }
+  for (let i = 0; i < 26; i++) { const x = X0 + 6 + kit.r() * (X1 - X0 - 12), z = Z0 + 6 + kit.r() * (Z1 - Z0 - 12); if (x > 278 && x < 322 && z > 128 && z < 162) continue; vis(box(2 + kit.r() * 6, 0.02, 2 + kit.r() * 5, 3), MAT.dconcDark, x, Y + 0.012, z, 0, kit.r() * 3, 0); }
   // stack base passes through the roof
   { const s = POI.stack; world.add(s.x, Y + 20, s.z, 3.6, 20, 3.6, 0, 'stack'); vis(cyl(4.4, 4.6, 1.2, 18, 2), MAT.dconcDark, s.x, Y + 0.6, s.z); }
   // stairwell head-house (door faces west)
@@ -64,6 +68,27 @@ export function buildRoof(area, kit, batch, world, group, base) {
   P.gasMaskField(group, area.roofMasks);
   // shovels & lead aprons
   for (let i = 0; i < 6; i++) { const x = 352 + kit.r() * 10, z = 171 + kit.r() * 6; vis(box(0.05, 0.03, 1.4, 1), MAT.woodDark, x, Y + 0.03, z, 0, kit.r() * 6, 0); vis(box(0.28, 0.02, 0.3, 1), MAT.rustDark, x, Y + 0.03, z + 0.7, 0, kit.r() * 6, 0); }
+  // what happened up here before you landed: the last checkpoint crew, shot by the Ravens
+  { const dec = new Decals(); const R = () => kit.r();
+    const pool = (x, z, sz = 1.6) => dec.floor(x, Y, z, R() * 6.28, sz, sz, DC.pool, R() < 0.5);
+    const dead = (kind, pose, x, z, yaw, pz = 0.2) => { kit.frame(x, Y, z, yaw); kit.model(bakeCorpse(kind, pose), 0, 0, 0, 0, 1); pool(x + Math.sin(yaw) * pz, z + Math.cos(yaw) * pz); };
+    dead('soldier', 'prone', 335.6, 144.2, 2.6); dead('soldier', 'supine', 357.2, 135.6, 0.9); dead('liquidator', 'curl', 373.5, 156.5, -0.6);
+    dead('soldier', 'prone', 339.5, 170.2, 1.9);
+    kit.frame(337.2, Y, 145.4, 0.3); kit.model('bolt_action_rifle_7_62', 0, 0.035, 0, 0.2, 1, Math.PI / 2, 0);
+    for (let k = 0; k < 36; k++) { kit.frame(336 + (R() - 0.5) * 3, Y, 142.5 + (R() - 0.5) * 2.4, R() * 6); kit.part(cyl(0.0055, 0.0055, 0.024, 6), MAT.rust, 0, 0.0055, 0, Math.PI / 2, 0, 0); }
+    // soldier slumped against the head-house, dragged there from the nest
+    kit.frame(hx + 1.2, Y, hz + 2.62, 0); kit.model(bakeCorpse('soldier', 'sit'), 0, 0, 0, 0, 1);
+    dec.wall(hx + 1.2, Y + 1.0, hz + 2.6, 0, 1.3, 1.9, DC.smearDown); pool(hx + 1.2, hz + 3.3, 1.4);
+    dec.trail([[359.6, 140.2], [361.5, 147], [365.5, 155], [368.8, 162.5], [hx + 1.2, hz + 3.4]], Y, 0.8);
+    dec.wall(D.x + 0.4, Y + 1.6, hz - 1.7, -Math.PI / 2, 1.3, 1.3, DC.holes); dec.wall(D.x + 0.4, Y + 1.3, hz + 1.8, -Math.PI / 2, 1.0, 1.0, DC.holes, 0.4);
+    dec.wall(D.x + 0.4, Y + 1.25, hz - 1.4, -Math.PI / 2, 1.3, 1.3, DC.spray);
+    dec.wall(hx, Y + 2.0, hz - 2.6, Math.PI, 3.6, 1.8, DC.txtDown); dec.wall(hx + 2.98 + 0.02, Y + 1.9, hz, Math.PI / 2, 2.2, 2.2, DC.trefoil);
+    dec.floor(346, Y, 160, 0.4, 2.2, 2.2, DC.boots); dec.floor(330.5, Y, 140, 2.1, 1.3, 1.3, DC.poolSmall);
+    // smashed concrete, broken roof panels and rebar from the '86 explosion
+    for (const [cx, cz, n] of [[318, 124, 26], [290, 165, 34], [374, 120, 18], [276, 132, 20], [349, 176, 12]]) for (let k = 0; k < n; k++) {
+      const x = cx + (R() - 0.5) * 9, z = cz + (R() - 0.5) * 7, sz = 0.15 + Math.pow(R(), 2) * 0.9; vis(box(sz * (1 + R()), sz * (0.4 + R() * 0.5), sz * (1 + R()), 1), R() < 0.3 ? MAT.dconcDark : MAT.dconc, x, Y + sz * 0.2, z, R() * 0.5, R() * 3, R() * 0.5);
+      if (R() < 0.15) vis(cyl(0.012, 0.012, 1 + R() * 1.6, 5, 1), MAT.rustDark, x, Y + 0.12, z, Math.PI / 2 - 0.2 + R() * 0.4, R() * 6, 0); }
+    const dm = dec.build(group); if (dm) { dm.material = dm.material.clone(); dm.material.roughness = 0.8; dm.material.envMapIntensity = 0.15; dm.material.color.setHex(0x8a8a8a); } }
   area.roofLand = { x: 352, y: Y, z: 157 };
   return Y;
 }

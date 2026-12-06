@@ -5,9 +5,18 @@ import { MAT, TEXC } from '../gfx/materials.js';
 import { box, cyl, sphere, capsule, xf, merge, torus } from '../gfx/geo.js';
 import { WEAPONS, WEAPON_ORDER } from './data.js';
 import { MODELS, modelGroup } from '../gfx/models.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 // ---------- procedural first-person viewmodels ----------
 function M(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m; }
+// side-profile extrusion: pts are [z, y] pairs, thickness along x, bevelled edges
+function ext(pts, depth, bev = 0.002, hole = null) {
+  const sh = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)));
+  if (hole) sh.holes.push(new THREE.Path(hole.map(([z, y]) => new THREE.Vector2(z, y))));
+  const d = Math.max(0.001, depth - bev * 2);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev * 0.8, bevelSegments: 2, curveSegments: 4 });
+  geo.translate(0, 0, -d / 2); geo.rotateY(-Math.PI / 2); geo.computeVertexNormals(); return geo;
+}
 function arms(g, mats, lh, rh) {
   // right hand at grip, left hand at foregrip; sleeves run back toward the camera
   const sleeve = mats.sleeve, glove = mats.glove;
@@ -40,14 +49,42 @@ function buildViewmodel(id, mats) {
     g.add(M(box(0.045, 0.06, 0.3), wood, 0, -0.035, 0.15, -0.18, 0, 0));
     hands = arms(g, mats, new THREE.Vector3(0, -0.03, -0.3), new THREE.Vector3(0, -0.04, 0.04)); muzzle.set(0, 0.02, -0.7);
   } else if (id === 'ak') {
-    g.add(M(box(0.045, 0.06, 0.32), gun, 0, 0.01, -0.12)); g.add(M(box(0.04, 0.02, 0.25), gun, 0, 0.05, -0.12));
-    g.add(M(cyl(0.011, 0.011, 0.42, 8), gun, 0, 0.02, -0.46, Math.PI / 2, 0, 0)); g.add(M(cyl(0.02, 0.02, 0.06, 8), dark, 0, 0.02, -0.66, Math.PI / 2, 0, 0));
-    g.add(M(box(0.05, 0.045, 0.2), wood, 0, 0.0, -0.36)); g.add(M(box(0.036, 0.03, 0.18), wood, 0, 0.055, -0.34));
-    g.add(M(box(0.04, 0.09, 0.04), wood, 0, -0.06, 0.02, 0.3, 0, 0));
-    g.add(M(box(0.045, 0.07, 0.28), wood, 0, -0.02, 0.17, -0.12, 0, 0));
-    mag = M(box(0.03, 0.17, 0.06), mats.mag, 0, -0.1, -0.13, -0.35, 0, 0); g.add(mag);
-    g.add(M(box(0.01, 0.03, 0.01), gun, 0, 0.065, -0.6)); g.add(M(box(0.03, 0.025, 0.03), gun, 0, 0.05, -0.02));
-    hands = arms(g, mats, new THREE.Vector3(0, -0.03, -0.36), new THREE.Vector3(0, -0.06, 0.02)); muzzle.set(0, 0.02, -0.7);
+    // AK-74 pattern rifle built from extruded side profiles (z = along the barrel, y = up), bevelled edges
+    const met = mats.akMetal, wd = mats.akWood, pl = mats.akMag, blk = mats.dark;
+    const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = M(geo, m, x, y, z, rx, ry, rz); g.add(o); return o; };
+    add(ext([[-0.30, -0.027], [0.045, -0.027], [0.068, -0.016], [0.07, 0.014], [0.06, 0.024], [-0.2, 0.026], [-0.3, 0.026]], 0.037, 0.0025), met); // receiver body
+    { const dc = add(cyl(0.0185, 0.0185, 0.25, 20, 1, false), met, 0, 0.026, -0.068, Math.PI / 2, 0, 0); dc.scale.set(1, 1, 0.62); } // rounded dust cover
+    add(cyl(0.0175, 0.0175, 0.012, 16), met, 0, 0.027, 0.058, Math.PI / 2, 0, 0).scale.set(1, 1, 0.6); // cover catch
+    for (let i = 0; i < 6; i++) add(box(0.03, 0.0025, 0.006), blk, 0, 0.0385, -0.15 + i * 0.03); // stamped ribs
+    add(ext([[-0.305, -0.029], [-0.255, -0.029], [-0.255, 0.028], [-0.305, 0.028]], 0.041, 0.002), met); // front trunnion
+    for (const sx of [-1, 1]) for (const [rz, ry] of [[-0.27, -0.015], [-0.27, 0.012], [-0.03, -0.02], [0.03, -0.02], [-0.2, -0.02], [-0.12, -0.02]]) add(cyl(0.0035, 0.0035, 0.004, 8), blk, sx * 0.0195, ry, rz, 0, 0, Math.PI / 2); // rivets
+    add(cyl(0.0035, 0.0035, 0.34, 6), met, 0, -0.006, -0.47, Math.PI / 2, 0, 0); // cleaning rod
+    add(box(0.012, 0.016, 0.02), met, 0, 0.0, -0.69); // bayonet lug
+    add(ext([[-0.27, 0.03], [-0.2, 0.03], [-0.2, 0.052], [-0.215, 0.062], [-0.25, 0.058], [-0.27, 0.045]], 0.032, 0.002), met); // rear sight block
+    add(box(0.022, 0.006, 0.05), met, 0, 0.066, -0.232); add(box(0.006, 0.006, 0.006), blk, 0, 0.072, -0.212); // leaf + notch
+    add(ext([[-0.3, -0.026], [-0.51, -0.02], [-0.525, -0.012], [-0.525, 0.006], [-0.51, 0.014], [-0.3, 0.016]], 0.052, 0.006), wd); // lower handguard
+    for (let i = 0; i < 3; i++) add(box(0.056, 0.003, 0.012), blk, 0, -0.016, -0.36 - i * 0.05); // finger grooves
+    add(cyl(0.021, 0.021, 0.17, 18), wd, 0, 0.034, -0.39, Math.PI / 2, 0, 0).scale.set(1.05, 1, 0.92); // upper handguard (gas tube cover)
+    add(cyl(0.011, 0.011, 0.1, 12), met, 0, 0.034, -0.52, Math.PI / 2, 0, 0); // gas tube
+    add(cyl(0.0095, 0.0095, 0.44, 14), met, 0, 0.012, -0.52, Math.PI / 2, 0, 0); // barrel
+    add(ext([[-0.565, 0.0], [-0.535, 0.0], [-0.535, 0.048], [-0.565, 0.044]], 0.03, 0.002), met); // gas block
+    add(ext([[-0.66, -0.004], [-0.62, -0.004], [-0.62, 0.03], [-0.632, 0.06], [-0.648, 0.06], [-0.66, 0.03]], 0.026, 0.002), met); // front sight block
+    add(cyl(0.0025, 0.0025, 0.016, 6), blk, 0, 0.066, -0.64); add(torus(0.009, 0.002, 4, 10, Math.PI), met, 0, 0.06, -0.64, 0, Math.PI / 2, 0); // post + hood
+    add(cyl(0.014, 0.0135, 0.085, 16), met, 0, 0.012, -0.735, Math.PI / 2, 0, 0); // muzzle brake
+    for (const sx of [-1, 1]) add(box(0.004, 0.012, 0.03), blk, sx * 0.012, 0.012, -0.73);
+    add(ext([[0.07, 0.028], [0.33, -0.004], [0.338, -0.006], [0.338, -0.118], [0.33, -0.12], [0.25, -0.082], [0.15, -0.045], [0.07, -0.02]], 0.04, 0.007), wd); // stock
+    add(box(0.046, 0.12, 0.012), blk, 0, -0.062, 0.343); // butt plate
+    add(ext([[0.0, -0.025], [0.04, -0.025], [0.095, -0.12], [0.088, -0.135], [0.06, -0.138], [0.045, -0.13], [0.0, -0.04]], 0.032, 0.005), pl); // pistol grip
+    add(ext([[-0.075, -0.027], [0.0, -0.027], [0.0, -0.06], [-0.012, -0.066], [-0.07, -0.05]], 0.008, 0.001, [[-0.065, -0.033], [-0.008, -0.033], [-0.008, -0.055], [-0.02, -0.058], [-0.06, -0.045]]), met); // trigger guard
+    add(box(0.006, 0.022, 0.006), blk, 0, -0.038, -0.03, 0.3, 0, 0); // trigger
+    add(box(0.004, 0.012, 0.15), met, 0.023, 0.006, -0.05, 0.05, 0, 0); // selector lever (right side)
+    add(cyl(0.006, 0.006, 0.03, 8), met, 0.033, 0.026, -0.04, 0, 0, Math.PI / 2); // charging handle
+    const mg = []; for (let i = 0; i <= 10; i++) { const t = i / 10; mg.push([-0.172 - 0.075 * Math.pow(t, 1.35), -0.02 - 0.2 * t]); }
+    for (let i = 10; i >= 0; i--) { const t = i / 10; mg.push([-0.09 - 0.052 * Math.pow(t, 1.3), -0.02 - 0.19 * t]); }
+    mag = new THREE.Group(); mag.position.set(0, 0, 0); g.add(mag);
+    mag.add(M(ext(mg, 0.03, 0.003), pl)); for (let i = 1; i < 5; i++) { const t = i / 5; mag.add(M(box(0.032, 0.004, 0.07), pl, 0, -0.02 - 0.195 * t, -0.13 - 0.064 * Math.pow(t, 1.3), -0.25 * t, 0, 0)); }
+    add(box(0.046, 0.012, 0.02), met, 0, -0.026, -0.074); // mag catch
+    hands = arms(g, mats, new THREE.Vector3(0, -0.035, -0.4), new THREE.Vector3(0, -0.07, 0.04)); muzzle.set(0, 0.012, -0.78);
   } else if (id === 'svd') {
     g.add(M(box(0.04, 0.055, 0.36), gun, 0, 0.01, -0.14)); g.add(M(cyl(0.011, 0.011, 0.55, 8), gun, 0, 0.02, -0.55, Math.PI / 2, 0, 0));
     g.add(M(box(0.05, 0.05, 0.26), wood, 0, 0.0, -0.4)); g.add(M(box(0.04, 0.14, 0.32), wood, 0, -0.03, 0.18, -0.1, 0, 0));
@@ -75,7 +112,7 @@ const POSES = {
   knife: { hip: [0.2, -0.2, -0.36], ads: [0.2, -0.2, -0.36], rot: [0.2, 0.25, -0.35] },
   pm: { hip: [0.16, -0.16, -0.38], ads: [0, -0.052, -0.28], rot: [0, 0.02, 0] },
   toz: { hip: [0.15, -0.16, -0.32], ads: [0, -0.082, -0.18], rot: [0, 0.02, 0] },
-  ak: { hip: [0.15, -0.17, -0.3], ads: [0, -0.087, -0.18], rot: [0, 0.02, 0] },
+  ak: { hip: [0.145, -0.16, -0.3], ads: [0, -0.072, -0.235], rot: [0, 0.07, -0.05] },
   svd: { hip: [0.15, -0.17, -0.28], ads: [0, -0.15, -0.1], rot: [0, 0.02, 0] },
 };
 
@@ -83,6 +120,7 @@ export class Weapons {
   constructor(game) {
     this.g = game; this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
     this.hemi = new THREE.HemisphereLight(0xc8d0d0, 0x302820, 0.8); this.scene.add(this.hemi); this.scene.environment = game.scene.environment; this.scene.environmentIntensity = 0.6;
+    { const pm = new THREE.PMREMGenerator(game.renderer); this.roomEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); } // neutral studio reflections for indoors
     this.key = new THREE.DirectionalLight(0xfff0e0, 0.9); this.key.position.set(-0.5, 1, 0.6); this.scene.add(this.key);
     this.flashL = new THREE.PointLight(0xffb060, 0, 3, 2); this.flashL.position.set(0.1, -0.05, -0.6); this.scene.add(this.flashL);
     this.torch = new THREE.SpotLight(0xfff1dc, 0, 4, 0.9, 0.6, 1); this.torch.position.set(0.15, 0, 0.2); this.torch.target.position.set(0, -0.1, -1); this.scene.add(this.torch); this.scene.add(this.torch.target);
@@ -91,6 +129,9 @@ export class Weapons {
       dark: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7, metalness: 0.4 }),
       wood: new THREE.MeshStandardMaterial({ color: 0x8a4a28, roughness: 0.5, metalness: 0, map: MAT.woodDark.map, normalMap: MAT.woodDark.normalMap }),
       mag: new THREE.MeshStandardMaterial({ color: 0x5a2a18, roughness: 0.55, metalness: 0.2 }),
+      akMetal: new THREE.MeshStandardMaterial({ color: 0x2c2f32, roughness: 0.48, metalness: 0.6 }),
+      akWood: new THREE.MeshStandardMaterial({ color: 0x8a4a2c, roughness: 0.45, metalness: 0, map: MAT.woodDark.map }),
+      akMag: new THREE.MeshStandardMaterial({ color: 0x5a3328, roughness: 0.5, metalness: 0.05 }),
       blade: new THREE.MeshStandardMaterial({ color: 0xb0b4b8, roughness: 0.22, metalness: 1 }),
       sleeve: new THREE.MeshStandardMaterial({ color: 0x6a6a5a, roughness: 0.9, map: TEXC.camo }),
       glove: new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 0.75 }),
@@ -260,8 +301,9 @@ export class Weapons {
     if (this.flashT > 0 && !d.melee) { this.flashMesh.visible = !scoped; this.flashMesh.position.copy(v.muzzle).applyEuler(v.group.rotation).add(v.group.position); this.flashMesh.rotation.z = Math.random() * 6; const s = d.sound === 'shotgun' ? 0.3 : d.sound === 'pistol' ? 0.13 : 0.2; this.flashMesh.scale.set(s, s, s); this.flashL.intensity = 6; }
     else { this.flashMesh.visible = false; this.flashL.intensity = 0; }
     // lighting to match world
-    this.hemi.intensity = outdoor ? 1.1 + 0.6 * sun : 0.32; this.key.intensity = outdoor ? 0.5 + 1.6 * sun : 0.18;
-    this.scene.environment = g.scene.environment; this.scene.environmentIntensity = outdoor ? 0.7 : 0.18;
+    const loc = g.localLight ?? 0.5; // indoor: follows the lamps around the player (so the gun goes dark when the lights cut out)
+    this.hemi.intensity = outdoor ? 1.1 + 0.6 * sun : 0.35 + 1.3 * loc; this.key.intensity = outdoor ? 0.5 + 1.6 * sun : 0.15 + 1.4 * loc;
+    this.scene.environment = outdoor ? g.scene.environment : this.roomEnv; this.scene.environmentIntensity = outdoor ? 0.7 : 0.08 + 0.32 * loc;
     this.torch.intensity = p.light ? 3.5 : 0;
     // FOV
     const base = g.fov; g.camera.fov = base / p.zoom; g.camera.updateProjectionMatrix();

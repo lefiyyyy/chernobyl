@@ -48,6 +48,8 @@ export async function loadModels(q, onProgress) {
 export const has = (n) => !!MODELS[n];
 
 // Collects placements and emits one InstancedMesh per model part at build().
+// small or ceiling-mounted props: their shadows are invisible in practice but cost a full extra pass per shadowed light
+const NO_SHADOW = new Set(['old_gas_mask_lod', 'mounted_fluorescent_lights', 'caged_hanging_light', 'rubber_boots', 'russian_food_cans_01', 'bolt_action_rifle_7_62', 'stick_grenade', 'ammo_box', 'service_pistol']);
 export class Placer {
   constructor() { this.list = new Map(); }
   add(name, x, y, z, ry = 0, s = 1, rx = 0, rz = 0) {
@@ -57,13 +59,17 @@ export class Placer {
     a.push(m); return true;
   }
   addMatrix(name, m) { if (!MODELS[name]) return false; let a = this.list.get(name); if (!a) this.list.set(name, (a = [])); a.push(m); return true; }
-  build(parent, { shadow = true, receive = true } = {}) {
+  // cell > 0 splits each model's instances into spatial cells so frustum culling can drop the ones out of view
+  // (one instanced mesh spanning a whole level is never culled)
+  build(parent, { shadow = true, receive = true, cell = 0 } = {}) {
     const out = [];
-    for (const [name, mats] of this.list) {
-      for (const p of MODELS[name].parts) {
+    for (const [name, all] of this.list) {
+      const groups = new Map();
+      for (const m of all) { const k = cell && all.length > 3 ? Math.floor(m.elements[12] / cell) + ',' + Math.floor(m.elements[14] / cell) : '0'; let a = groups.get(k); if (!a) groups.set(k, (a = [])); a.push(m); }
+      for (const mats of groups.values()) for (const p of MODELS[name].parts) {
         const im = new THREE.InstancedMesh(p.geo, p.mat, mats.length);
         mats.forEach((m, i) => im.setMatrixAt(i, m));
-        im.castShadow = shadow && name !== 'old_gas_mask_lod'; im.receiveShadow = receive; im.computeBoundingSphere(); im.name = 'm_' + name;
+        im.castShadow = shadow && !NO_SHADOW.has(name); im.receiveShadow = receive; im.computeBoundingSphere(); im.name = 'm_' + name;
         parent.add(im); out.push(im);
       }
     }

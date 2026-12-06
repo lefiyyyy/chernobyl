@@ -21,9 +21,9 @@ export const STAGES = [
 export function newState(ng = 0, keep = null) {
   const S = {
     v: 3, stage: 0, sub: 0, flags: {}, area: 'outdoor', pos: null, hp: 100, dose: 0, filter: 120, mask: false,
-    weap: { knife: { own: true, mag: 0, up: 0 }, pm: { own: true, mag: 8, up: 0 }, toz: { own: false, mag: 2, up: 0 }, ak: { own: false, mag: 30, up: 0 }, svd: { own: false, mag: 10, up: 0 } },
-    ammo: { '9x18': 16, '12g': 0, '5.45': 0, '7.62': 0 }, items: { medkit: 1, antirad: 1, filter: 1, grenade: 1, vodka: 0 }, cash: 150, armor: 0, arts: {}, notes: {},
-    looted: {}, killed: {}, cleared: {}, side: {}, kills: 0, time: 0, ng, ending: null, daily: '', streak: 0, cur: 'pm', intro: false,
+    weap: { knife: { own: true, mag: 0, up: 0 }, pm: { own: true, mag: 8, up: 0 }, toz: { own: false, mag: 2, up: 0 }, ak: { own: true, mag: 30, up: 0 }, svd: { own: false, mag: 10, up: 0 } },
+    ammo: { '9x18': 16, '12g': 0, '5.45': 45, '7.62': 0 }, items: { medkit: 1, antirad: 1, filter: 1, grenade: 1, vodka: 0 }, cash: 150, armor: 0, arts: {}, notes: {},
+    looted: {}, killed: {}, cleared: {}, side: {}, kills: 0, time: 0, ng, ending: null, daily: '', streak: 0, cur: 'ak', intro: false,
   };
   if (keep) { S.weap = keep.weap; S.armor = keep.armor; S.arts = keep.arts; S.cash = keep.cash; S.notes = keep.notes; S.streak = keep.streak; S.daily = keep.daily; for (const k in S.weap) S.weap[k].mag = WEAPONS[k].mag || 0; }
   return S;
@@ -170,7 +170,7 @@ export class Story {
       if (A.exit) add({ x: A.exit.x, y: 0, z: A.exit.z, r: 2, label: A.id === 'plant' ? 'Exit — Administrative Building' : 'Exit to the Zone', act: () => g.goArea('outdoor') });
       if (A.roofExit) add({ x: A.roofExit.x, y: A.roofExit.y, z: A.roofExit.z, r: 1.7, label: 'Climb out onto the roof', act: () => g.goArea('outdoor', false, 'roof') });
       A.stairs.forEach((s, i) => { const other = A.stairs[i ^ 1]; if (!other) return; add({ x: s.x, y: s.y, z: s.z, r: 1.8, tag: 'stairs' + s.level, label: s.level === 0 ? 'Descend the stairs' : 'Climb the stairs', act: () => { if (A.id === 'plant' && s.level === 0 && !S.flags.breakers) { g.hud.notify('A flooded grate seals the stairs down — the pumps need power', 3.5); Audio.play('dry'); return; } g.teleport(other.x + 1.6, other.y, other.z, other.level === 0 ? Math.PI : 0); } }); });
-      A.loot.forEach((l, i) => this.lootSpot(A.id + '_l' + i, l.x, l.y, l.z, l.kind === 'med' ? 'med' : 'crate', false));
+      A.loot.forEach((l, i) => this.lootSpot(A.id + '_l' + i, l.x, l.y, l.z, l.kind === 'med' ? 'med' : l.kind === 'body' ? 'body' : 'crate', false));
       A.notes.forEach((n, i) => { const id = A.id + '_' + i; if (!NOTES[id]) return; add({ x: n.x, y: n.y, z: n.z, r: 1.8, tag: 'note' + i, label: 'Read: ' + NOTES[id].title, act: () => this.readNote(id), cond: () => true }); this.mesh(box(0.22, 0.02, 0.3), MAT.paper, n.x, n.y + 0.79, n.z); });
       A.artifacts.forEach((a) => { if (ART_FOR[A.id]) this.artifactSpot(ART_FOR[A.id], a.x, a.y, a.z); });
       A.breakers.forEach((b, i) => { b.on = !!S.flags['br' + i]; const lever = this.mesh(box(0.08, 0.35, 0.08), MAT.redLight, b.x, b.y + 1.25, b.z); lever.rotation.x = b.on ? -0.6 : 0.6; b.lever = lever;
@@ -215,7 +215,7 @@ export class Story {
   lootSpot(id, x, y, z, table, showMesh) {
     const S = this.S; if (S.looted[id] && S.time - S.looted[id] < 1200) return;
     if (showMesh) this.mesh(table === 'bag' ? box(0.6, 0.35, 0.35) : box(0.9, 0.6, 0.6), table === 'bag' ? MAT.olive : table === 'mil' ? MAT.paintGreen : MAT.wood, x, y + (table === 'bag' ? 0.17 : 0.3), z);
-    this.inter.push({ x, y, z, r: 1.9, tag: 'loot', label: table === 'med' ? 'Search the medicine cabinet' : table === 'bag' ? 'Search the bag' : 'Search the crate', hold: 0.9, act: (o) => { o.done = true; S.looted[id] = S.time || 1; this.giveLoot(rollLoot(table, Math.random, table === 'mil' ? 3 : 2)); this.g.player.noise = 25; } });
+    this.inter.push({ x, y, z, r: 1.9, tag: 'loot', label: table === 'med' ? 'Search the medicine cabinet' : table === 'bag' ? 'Search the bag' : table === 'body' ? 'Search the body' : 'Search the crate', hold: 0.9, act: (o) => { o.done = true; S.looted[id] = S.time || 1; this.giveLoot(rollLoot(table, Math.random, table === 'mil' ? 3 : 2)); this.g.player.noise = 25; } });
   }
   artifactSpot(id, x, y, z) {
     const S = this.S; if (S.arts[id]) return; const A = ARTIFACTS[id];

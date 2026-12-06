@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { MAT } from '../gfx/materials.js';
 import { box, cyl, sphere, xf } from '../gfx/geo.js';
 import * as P from './props.js';
+import { DC } from '../gfx/decals.js';
+import { bakeCorpse } from '../game/enemies.js';
 
 // Walkable 4-storey switchback stairwell (Soviet "лестничная клетка") from the Unit 3 roof hatch
 // down to the deaerator gallery. Every step is a real collider, so the player physically walks down.
@@ -117,11 +119,22 @@ export function buildStairwell(area, kit, batch, world, group, o) {
   // collapsed plaster & rubble on landing B(+6), dead liquidator's kit on B(+10)
   kit.frame(xE1 - 0.7, 6, zB1 - 0.6, 0.4); P.rubble(kit, 0.35);
   kit.frame(X0 + 0.6, 10, zB1 - 0.7, 0); P.crate(kit, 0.62); area.loot.push({ x: X0 + 0.6, y: 10, z: zB1 - 0.7, kind: 'crate' });
-  { // protective suit lying on the landing (empty — or not)
-    const bx = xm + 0.5, by = 10, bz = zB0 + 0.9;
-    vis(box(0.5, 0.2, 0.75, 1), MAT.clothWhite, bx, by + 0.12, bz, 0, 0.3, 0);
-    vis(box(0.42, 0.16, 0.85, 1), MAT.clothWhite, bx - 0.25, by + 0.09, bz + 0.75, 0, 0.45, 0);
-    vis(sphere(0.13, 10, 8), MAT.rubber, bx + 0.2, by + 0.14, bz - 0.5);
+  { // the dead of the stairwell: a liquidator on B(+10), a soldier slumped on A(+12), blood and writing on the walls
+    const dc = area.decals;
+    kit.frame(xm + 0.2, 10, zB0 + 1.05, Math.PI / 2 + 0.15); kit.model(bakeCorpse('liquidator', 'supine'), 0, 0, 0, 0, 1);
+    kit.frame(xm + 0.95, 12, zA0 + 0.04, 0); kit.model(bakeCorpse('soldier', 'sit'), 0, 0, 0, 0, 1); area.loot.push({ x: xm + 0.95, y: 12, z: zA0 + 0.6, kind: 'body' });
+    kit.frame(xm - 0.7, 4, zA0 + 0.9, 0.4); kit.model(bakeCorpse('soldier', 'curl'), 0, 0, 0, 0, 1);
+    if (dc) {
+      dc.floor(xm + 0.2, 10, zB0 + 0.9, 0.4, 1.9, 1.9, DC.pool); dc.floor(xm + 0.95, 12, zA0 + 0.6, 1.2, 1.5, 1.5, DC.pool); dc.floor(xm - 0.6, 4, zA0 + 0.9, 2, 1.4, 1.4, DC.poolSmall);
+      dc.wall(xm + 0.95, 13.2, zA0, 0, 1.3, 1.9, DC.smearDown);
+      dc.wall(xm, 9.65, zA0, 0, 2.3, 2.3, DC.txtDown); dc.wall(xm - 0.4, 5.6, zA0, 0, 2.2, 2.2, DC.txtHear); dc.wall(xm, 7.5, zB1, Math.PI, 1.9, 1.9, DC.tally);
+      dc.wall(xm, 1.6, zA0, 0, 2, 2, DC.graffiti); dc.wall(xm + 0.2, 15.4, zB1, Math.PI, 1.8, 1.8, DC.trefoil);
+      for (let f = 0; f < FLOORS; f++) { // hands dragged along the walls beside the flights, drips under the landings
+        dc.wall(xW0, f * FH + 1.6 + 1.0, zA1 + 1.2, Math.PI / 2, 1.2, 1.2, DC.hands, -0.3); dc.wall(xE1, f * FH + 3.4, zB0 - 1.0, -Math.PI / 2, 1.3, 1.3, f % 2 ? DC.splat : DC.hands, 0.4);
+        dc.wall(xW0, f * FH + 3.3, zB1 - 0.9, Math.PI / 2, 1.4, 1.4, DC.grime); dc.wall(xE1, f * FH + 1.3, zA0 + 0.9, -Math.PI / 2, 1.4, 1.6, DC.grime);
+      }
+      dc.wall(xE1, 11.0, zA1 - 0.2, -Math.PI / 2, 1.5, 1.5, DC.spray, 0, true); dc.wall(xW0, 6.8, zB0 + 0.9, Math.PI / 2, 1.3, 1.6, DC.drips);
+    }
   }
   // scanned clutter on landings
   const PL = [['trashbag', 0, 0.6], ['cardboard_box_01', 4, 1.4], ['rubber_boots', 8, 1], ['russian_food_cans_01', 12, 1.3], ['trashbag', 16, 0.8], ['cement_bag', 6, 1], ['cardboard_box_01', 14, 1.3]];

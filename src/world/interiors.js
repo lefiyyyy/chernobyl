@@ -5,6 +5,8 @@ import { MAT } from '../gfx/materials.js';
 import * as P from './props.js';
 import { buildStairwell } from './stairwell.js';
 import { Placer } from '../gfx/models.js';
+import { Decals } from '../gfx/decals.js';
+import { dressLevel, routeArrows } from './horror.js';
 
 // Legend: # wall, . floor, D doorway, L locked door, v blast door, E exit, S spawn, ^ stairs, l lamp, f flicker lamp,
 // b bed, k locker, K open locker, c cabinet, d desk, t table, g gurney, w wheelchair, i IV stand, s shelf, h chalkboard,
@@ -176,7 +178,7 @@ export function buildInterior(id) {
   const def = LEVELS[id];
   const group = new THREE.Group(); group.name = id; group.visible = false;
   const world = new CWorld(6);
-  const batch = new Batch(0); const kit = new P.Kit(batch, world); kit.placer = new Placer();
+  const batch = new Batch(0); const kit = new P.Kit(batch, world); kit.placer = new Placer(); const decals = new Decals(); const panels = [];
   const area = { id, def, group, world, grids: [], triggers: [], spawns: [], npcs: [], loot: [], notes: [], artifacts: [], breakers: [], terminals: [], doors: [], vlights: [], shafts: [], stairs: [], masks: [], hot: [], sparks: [], spawn: null, exit: null, boss: null, lights: [] };
   const C = def.cell;
   const levelY = []; const OFF = 260;
@@ -217,6 +219,16 @@ export function buildInterior(id) {
     // per-cell features
     const wallDir = (i, j) => { if (isWall(at(i, j - 1))) return 0; if (isWall(at(i, j + 1))) return Math.PI; if (isWall(at(i - 1, j))) return Math.PI / 2; if (isWall(at(i + 1, j))) return -Math.PI / 2; return 0; };
     const toWall = (i, j, d) => { const yaw = wallDir(i, j); return [wx(i) - Math.sin(yaw) * d * -1 * 0 + (-Math.sin(yaw)) * (C / 2 - d), wz(j) + (-Math.cos(yaw)) * (C / 2 - d), yaw]; };
+    // old fluorescent fittings: most work, some cut out now and then (~1 s), a few are dead
+    const deadL = [];
+    const lamp = (x, z, r, ch) => {
+      const q = kit.r(); const mode = ch === 'f' ? 'buzz' : q < 0.08 && r.h <= 8 ? 'dead' : q < 0.4 ? 'cut' : 'steady';
+      kit.frame(x, oy + r.h, z, 0); const sc = kit.model('mounted_fluorescent_lights', 0, mode === 'dead' ? -0.25 : 0, 0, Math.PI / 2, 1.4, mode === 'dead' ? 0.35 : 0);
+      if (!sc) kit.part(box(0.3, 0.05, 1.4), MAT.paintGrey, 0, -0.04, 0);
+      if (mode === 'dead') { kit.part(cyl(0.006, 0.006, 0.3, 4), MAT.black, 0.1, -0.15, 0.5); deadL.push([x, z]); return; }
+      const v = { x, y: oy + r.h - 0.5, z, color: id === 'plant' && li === 1 ? 0xffb080 : 0xffe8c0, intensity: r.h > 8 ? 3.2 * (r.h - 0.5) ** 2 : r.wall === 'gold' ? 26 : 46, range: r.h > 8 ? 46 : 18, flicker: ch === 'f', mode, panel: panels.length };
+      panels.push([x, oy + r.h - (sc ? 0.045 : 0.12), z, sc ? 1 : 0]); area.vlights.push(v);
+    };
     let stairIdx = 0;
     for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
       const ch = at(i, j); if (!isFloor(ch)) continue; const x = wx(i), z = wz(j), r = room(i, j); const rr = kit.r();
@@ -225,8 +237,7 @@ export function buildInterior(id) {
         case 'E': area.exit = { x, z }; area.triggers.push({ x, z, r: 1.6, type: 'exit', label: 'Exit to the Zone' }); kit.frame(x, oy, z + C / 2 - 0.1, 0); kit.part(box(1.4, 2.4, 0.1), MAT.paintGreen, 0, 1.2, 0); break;
         case '^': { const s = { x, y: oy, z, level: li, idx: stairIdx++ }; area.stairs.push(s); area.triggers.push({ x, z, r: 1.4, type: 'stairs', s, label: li === 0 ? 'Descend' : 'Ascend' });
           kit.frame(x, oy, z, wallDir(i, j)); for (let k = 0; k < 6; k++) kit.part(box(1.3, 0.18, 0.25), MAT.dconcDark, 0, 0.09 - k * 0.0, -0.6 + k * 0.25 - 0.1, 0, 0, 0); kit.part(box(1.4, 0.05, 1.4), MAT.black, 0, 0.01, 0); break; }
-        case 'l': case 'f': { kit.frame(x, oy + r.h, z, 0); if (kit.model('mounted_fluorescent_lights', 0, 0, 0, Math.PI / 2, 1.4)) kit.part(box(0.42, 0.012, 1.05), MAT.lamp, 0, -0.045, 0); else { kit.part(box(0.25, 0.12, 1.3), MAT.lamp, 0, -0.12, 0); kit.part(box(0.3, 0.05, 1.4), MAT.paintGrey, 0, -0.04, 0); }
-          area.vlights.push({ x, y: oy + r.h - 0.5, z, color: id === 'plant' && li === 1 ? 0xffb080 : 0xffe8c0, intensity: r.h > 8 ? 140 : 42, range: r.h > 8 ? 32 : 16, flicker: ch === 'f' }); break; }
+        case 'l': case 'f': lamp(x, z, r, ch); break;
         case 'b': kit.frame(x, oy, z, wallDir(i, j) + (rr - 0.5) * 0.3); P.bed(kit, rr < 0.7); break;
         case 'k': { const [a, b, y] = toWall(i, j, 0.28); kit.frame(a, oy, b, y); P.locker(kit, false); break; }
         case 'K': { const [a, b, y] = toWall(i, j, 0.28); kit.frame(a, oy, b, y); P.locker(kit, true); area.masks.push([a + 0.3, oy + 0.04, b + 0.5, rr * 6, -1.5]); break; }
@@ -287,12 +298,27 @@ export function buildInterior(id) {
       // pipes along walls in the plant/bunker
       if ((id === 'plant' || id === 'bunker') && (i + j * 3) % 11 === 0 && isWall(at(i, j - 1))) { kit.frame(x, oy + Math.min(r.h - 0.6, 3.2), z - C / 2 + 0.3, 0); P.pipeRun(kit, C + 0.02, 0.12, MAT.rust); }
     }
+    // fill lighting gaps: rooms keep their dark corners, but no long stretch is pitch black
+    { const lv0 = area.vlights.length; const mine = () => area.vlights.filter((v) => Math.abs(v.y - oy) < 20);
+      for (let j = 1; j < Hh - 1; j++) for (let i = 1; i < W - 1; i++) {
+        if (at(i, j) !== '.' || (i + j * 2) % 4 !== 0) continue; const x = wx(i), z = wz(j), r = room(i, j); const need = r.h > 8 ? 13 : 6.5;
+        if (mine().some((v) => (v.x - x) ** 2 + (v.z - z) ** 2 < need * need) || panels.some(([px, py, pz]) => (px - x) ** 2 + (pz - z) ** 2 < 9) || deadL.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 36)) continue;
+        lamp(x, z, r, 'l');
+      } }
+    const ctx = { id, li, at, isWall, isFloor, wx, wz, room, oy, ox, W, Hh, C, kit, decals, area };
+    dressLevel(ctx); if (li === 0 && area.exit) routeArrows(ctx, area.exit);
     // stairs pairing across levels resolved by idx in game logic
   });
-  area.levelY = levelY; area.OFF = OFF;
+  area.levelY = levelY; area.OFF = OFF; area.decals = decals;
   if (id === 'plant') buildStairwell(area, kit, batch, world, group, { x0: 105, z0: 2.85, doorZ0: 3.0, doorZ1: 4.5 });
   if (area.masks.length) P.gasMaskField(group, area.masks);
-  kit.placer.build(group);
+  kit.placer.build(group, { cell: 15 });
   area.static = batch.build(group, { shadow: true, receive: true });
+  decals.build(group);
+  if (panels.length) { // lamp tubes: one instanced mesh, brightness per instance follows its light (see updateLights)
+    const pm = new THREE.InstancedMesh(box(0.4, 0.014, 1.02), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), panels.length);
+    const m4 = new THREE.Matrix4(); panels.forEach(([x, y, z], i) => { pm.setMatrixAt(i, m4.makeTranslation(x, y, z)); pm.setColorAt(i, new THREE.Color(2.2, 2.05, 1.8)); });
+    pm.instanceColor.setUsage(THREE.DynamicDrawUsage); pm.computeBoundingSphere(); pm.name = 'lampPanels'; group.add(pm); area.lampMesh = pm;
+  }
   return area;
 }

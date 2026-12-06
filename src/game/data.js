@@ -29,12 +29,13 @@ export const ARMOR = [
 ];
 // loot tables: weighted entries [weight, type, id, min, max]
 export const LOOT = {
-  start: [[1, 'ammo', '9x18', 16, 16], [1, 'item', 'medkit', 2, 2], [1, 'item', 'antirad', 1, 1], [1, 'item', 'filter', 1, 1], [1, 'item', 'grenade', 2, 2]],
+  start: [[1, 'ammo', '5.45', 30, 30], [1, 'ammo', '9x18', 16, 16], [1, 'item', 'medkit', 2, 2], [1, 'item', 'antirad', 1, 1], [1, 'item', 'filter', 1, 1], [1, 'item', 'grenade', 2, 2]],
   crate: [[5, 'ammo', '9x18', 8, 16], [4, 'ammo', '5.45', 15, 30], [3, 'ammo', '12g', 4, 8], [1.5, 'ammo', '7.62', 5, 10], [3, 'item', 'medkit', 1, 1], [2, 'item', 'antirad', 1, 1], [2, 'item', 'filter', 1, 1], [1.5, 'item', 'grenade', 1, 2], [4, 'cash', '', 40, 180], [1, 'item', 'vodka', 1, 1]],
   med: [[5, 'item', 'medkit', 1, 2], [4, 'item', 'antirad', 1, 1], [2, 'cash', '', 20, 80], [1, 'item', 'filter', 1, 1]],
   mil: [[4, 'ammo', '5.45', 30, 60], [2, 'ammo', '7.62', 10, 10], [2, 'item', 'grenade', 1, 2], [2, 'item', 'medkit', 1, 1], [3, 'cash', '', 100, 300]],
   bag: [[3, 'ammo', '9x18', 8, 16], [3, 'ammo', '12g', 4, 8], [2, 'item', 'medkit', 1, 1], [2, 'cash', '', 30, 120], [1, 'item', 'filter', 1, 1]],
   soldier: [[6, 'ammo', '5.45', 8, 20], [2, 'ammo', '9x18', 6, 10], [1, 'item', 'medkit', 1, 1], [1, 'item', 'grenade', 1, 1], [3, 'cash', '', 20, 90], [0.6, 'item', 'antirad', 1, 1]],
+  body: [[6, 'ammo', '5.45', 12, 25], [2, 'ammo', '9x18', 8, 12], [2, 'item', 'medkit', 1, 1], [1.5, 'item', 'filter', 1, 1], [1.5, 'item', 'antirad', 1, 1], [1, 'item', 'grenade', 1, 1], [1.5, 'ammo', '12g', 4, 6]],
   husk: [[3, 'cash', '', 5, 40], [1, 'ammo', '9x18', 4, 8], [1, 'item', 'antirad', 1, 1], [6, 'none', '', 0, 0]],
   daily: [[1, 'ammo', '5.45', 60, 60], [1, 'ammo', '12g', 12, 12], [1, 'item', 'medkit', 2, 2], [1, 'item', 'antirad', 2, 2], [1, 'item', 'grenade', 2, 2], [1, 'cash', '', 500, 500]],
 };

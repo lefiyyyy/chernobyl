@@ -17,6 +17,8 @@ import { Story, Director, newState, STAGES } from './game/story.js';
 import { TIPS, WEAPONS, ITEMS } from './game/data.js';
 import { buildHeli } from './game/heli.js';
 import { loadModels } from './gfx/models.js';
+import { prepareDecals } from './gfx/decals.js';
+import { Scares } from './game/scares.js';
 import { HUD } from './ui/hud.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,7 +29,7 @@ const CAPTURE = URLQ.get('capture'); const BENCH = URLQ.get('bench');
 const TIERS = {
   low: { shadows: true, shadowSize: 1024, shadowRange: 38, msaa: 0, bloomLevels: 3, sharpen: 0.55, terrainRes: 200, grass: true, grassGrid: 90, grassSpacing: 0.62, grassShadow: false, trees: 4200, texSize: 512, aniso: 2, particles: 700, rain: 2200, lights: 4, dprCap: 1.0, flashShadow: false, far: 700 },
   med: { shadows: true, shadowSize: 2048, shadowRange: 50, msaa: 2, bloomLevels: 4, sharpen: 0.45, terrainRes: 280, grass: true, grassGrid: 130, grassSpacing: 0.55, grassShadow: true, trees: 7500, texSize: 1024, aniso: 4, particles: 1200, rain: 4000, lights: 6, dprCap: 1.25, flashShadow: false, far: 900 },
-  high: { shadows: true, shadowSize: 2048, shadowRange: 62, msaa: 4, bloomLevels: 5, sharpen: 0.35, terrainRes: 340, grass: true, grassGrid: 170, grassSpacing: 0.5, grassShadow: true, trees: 11000, texSize: 1024, aniso: 8, particles: 1600, rain: 6000, lights: 8, dprCap: 1.6, flashShadow: true, far: 1100 },
+  high: { shadows: true, shadowSize: 2048, shadowRange: 62, msaa: 4, bloomLevels: 5, sharpen: 0.35, terrainRes: 340, grass: true, grassGrid: 170, grassSpacing: 0.5, grassShadow: true, trees: 11000, texSize: 1024, aniso: 8, particles: 1600, rain: 6000, lights: 10, dprCap: 1.6, flashShadow: true, far: 1100 },
 };
 function pickTier() {
   const saved = SDK.getItem('quality'); if (saved && TIERS[saved]) return saved;
@@ -74,7 +76,7 @@ async function boot() {
   buildCanvasTextures(q); loadBar(0.08);
   loadText('LOADING TEXTURES'); await loadTextures(q, (p) => loadBar(0.1 + p * 0.25));
   loadText('LOADING MODELS'); await loadModels(q, (p) => loadBar(0.35 + p * 0.1));
-  await aP;
+  await aP; await prepareDecals();
   loadText('BUILDING THE ZONE'); await frame();
   atmo = new Atmosphere(scene, renderer, q); g.atmo = atmo; atmo.onLightning = () => { Audio.play('thunder', { vol: 0.8, delay: 0.6 + Math.random() * 1.5 }); };
   inHemi = new THREE.HemisphereLight(0x4a5a58, 0x15130f, 0); scene.add(inHemi);
@@ -87,7 +89,7 @@ async function boot() {
   for (const id in g.areas) { const A = g.areas[id]; for (const s of A.shafts || []) { const m = makeShaft(s); A.group.add(m); } }
   // ---- systems
   g.player = new Player(camera); g.player.setShadow(q.flashShadow, 512);
-  g.fx = new FX(scene, q); g.enemies = new Enemies(g); g.weapons = new Weapons(g); g.hud = new HUD(g); g.director = new Director(g); g.story = new Story(g);
+  g.fx = new FX(scene, q); g.enemies = new Enemies(g); g.weapons = new Weapons(g); g.hud = new HUD(g); g.director = new Director(g); g.story = new Story(g); g.scares = new Scares(g);
   setNotify((t) => g.hud.notify(t, 3, 'bad'));
   g.fx.onSpark = (s) => { Audio.play('spark', { pos: s, vol: 0.9, vary: 0.2 }); const l = lightPool[lightPool.length - 1]; if (l) { l.userData.sparkT = 0.18; l.position.set(s.x, s.y, s.z); l.color.setHex(0xa0c8ff); } };
   heli = buildHeli(); scene.add(heli); heli.visible = false; g.heli = heli; g.post = post; g.setupArea = setupArea;
@@ -98,8 +100,12 @@ async function boot() {
   resize();
   for (const id in g.areas) g.areas[id].group.visible = true;
   heli.visible = true; g.fx.add.mesh.geometry.instanceCount = 1; g.fx.alpha.mesh.geometry.instanceCount = 1;
+  // compile against the HDR scene target the game actually renders into (linear output), not the canvas (sRGB output):
+  // three.js keys programs on the output colour space, so compiling for the canvas would warm the wrong variants
+  renderer.setRenderTarget(post.sceneRT);
   try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch (e) { renderer.compile(scene, camera); }
   try { renderer.compile(g.weapons.scene, g.weapons.cam); } catch (e) {}
+  renderer.setRenderTarget(null);
   loadBar(0.85); await frame();
   // render once offscreen per area to upload buffers / textures
   for (const id in g.areas) { for (const k in g.areas) g.areas[k].group.visible = k === id; const A = g.areas[id]; const sp = id === 'outdoor' ? { x: POI.lz.x, y: 2, z: POI.lz.z } : A.spawn; camera.position.set(sp.x, (sp.y || 0) + 1.6, sp.z); camera.lookAt(sp.x, (sp.y || 0) + 1.6, sp.z - 5); camera.updateMatrixWorld(); post.render(scene, camera, g.weapons.scene, g.weapons.cam); await frame(); }
@@ -142,14 +148,17 @@ function setupArea(id) {
     FACADE_LIGHT.value = atmo.cur === PRESETS.night ? 0.25 : 1;
   } else {
     const d = A.def; atmo.sun.intensity = 0; atmo.hemi.intensity = 0; atmo.sun.shadow.autoUpdate = false; atmo.sun.shadow.needsUpdate = false;
-    inHemi.color.setHex(d.amb[0]); inHemi.groundColor.setHex(d.amb[1]); inHemi.intensity = d.amb[2] * 4.2;
+    inHemi.color.setHex(d.amb[0]); inHemi.groundColor.setHex(d.amb[1]); inHemi.intensity = d.amb[2] * 5.4;
     atmo.fog.color.setHex(d.fog[0]); atmo.fog.density = d.fog[1]; scene.environmentIntensity = d.env; scene.background.setHex(d.fog[0]);
     for (const s of A.sparks) g.fx.sparkSrc.push(s);
     Audio.setAmbience(Object.assign({ wind: 0, drip: 0, elec: 0, darkamb: 0.55 }, d.ambience), 2); Audio.setReverb(d.reverb);
   }
   g.fx.setFogColor(atmo.fog.color);
   for (const l of lightPool) { l.intensity = 0; l.userData.v = null; }
-  g.story.enterArea(A); g.hud.dirty = true;
+  g.story.enterArea(A); g.scares.enter(A); g.hud.dirty = true;
+  // objects the story/scripted scenes add on entry get their shaders compiled now, during the transition, not mid-fight
+  { const hid = []; A.group.traverse((o) => { if (!o.visible) { hid.push(o); o.visible = true; } }); // LOD / distance-hidden props too
+    renderer.setRenderTarget(post.sceneRT); try { renderer.compile(scene, camera); } catch (e) {} renderer.setRenderTarget(null); for (const o of hid) o.visible = false; }
 }
 function goArea(id, instant, entry) {
   const S = g.S; const from = g.area ? g.area.id : 'outdoor';
@@ -229,7 +238,7 @@ function updateIntro(dt) {
   if (t >= it.dur) endIntro();
 }
 function endIntro() {
-  const S = g.S; const L = g.area.roofLand; S.intro = true;
+  const S = g.S; const L = g.areas.outdoor.roofLand; S.intro = true;
   $('c').removeEventListener('pointerdown', intro.skip); window.removeEventListener('keydown', intro.skip);
   intro = null; $('cine').classList.add('hidden'); $('skip').classList.add('hidden'); $('titleCard').classList.add('hidden'); $('hud').classList.remove('hidden');
   heli.position.set(L.x - 9, L.y + 0.3, L.z + 3); heli.userData.leave = 0;
@@ -334,6 +343,21 @@ function updateInteract(dt) {
 
 // ------------------------------------------------------------ lights
 let lightT = 0;
+const _lc = new THREE.Color();
+function lampLevel(v, dt, t) {
+  if (v.forceT > 0) { v.forceT -= dt; return v.forceLv ?? 0; }
+  const mode = v.mode || (v.flicker ? 'cut' : 'steady');
+  if (mode === 'buzz') return Math.max(0.05, 0.75 + 0.25 * Math.sin(t * 13 + v.x) * Math.sin(t * 7.3 + v.z) + (Math.sin(t * 2.1 + v.x * 3) > 0.92 ? -0.6 : 0));
+  if (mode === 'dead') return 0;
+  if (mode !== 'cut') return 1;
+  if (v.st === undefined) { v.st = 'on'; v.tt = 1 + Math.random() * 9; }
+  v.tt -= dt;
+  if (v.st === 'on') { if (v.tt <= 0) { v.st = 'stut'; v.tt = 0.2 + Math.random() * 0.35; } return 0.97 + 0.03 * Math.sin(t * 47 + v.x); }
+  if (v.st === 'stut') { if (v.tt <= 0) { v.st = 'off'; v.tt = 0.7 + Math.random() * 0.7; } return Math.sin(t * 38 + v.z * 7) > 0.2 ? 0.8 : 0.06; }
+  if (v.st === 'off') { if (v.tt <= 0) { v.st = 'strike'; v.tt = 0.25 + Math.random() * 0.3; v.struck = 1; } return 0.015; }
+  if (v.tt <= 0) { v.st = 'on'; v.tt = 4 + Math.random() * 10; }
+  return Math.sin(t * 61 + v.x * 3) > -0.1 ? 1 : 0.1;
+}
 function updateLights(dt, t) {
   muzzleL.intensity *= Math.max(0, 1 - dt * 28);
   lightT -= dt; const A = g.area; const cp = camera.position;
@@ -343,13 +367,21 @@ function updateLights(dt, t) {
     cand.sort((a, b) => a[0] - b[0]); const n = Math.min(cand.length, lightPool.length - 1);
     for (let i = 0; i < lightPool.length - 1; i++) { const l = lightPool[i]; const v = i < n ? cand[i][1] : null; if (l.userData.v !== v) { l.userData.v = v; l.userData.fade = 0; if (v) { l.position.set(v.x, v.y, v.z); l.color.setHex(v.color); l.distance = v.range; } } }
   }
+  // per-lamp state (old fluorescents: steady / cutting out for ~1 s / buzzing / forced off by events)
+  const vl = A.vlights || [], pm = A.lampMesh; let pmDirty = false;
+  for (const v of vl) {
+    const lv = lampLevel(v, dt, t); v.lv = lv;
+    if (v.struck && (v.x - cp.x) ** 2 + (v.z - cp.z) ** 2 < 144 && Math.abs(v.y - cp.y) < 6) { v.struck = 0; Audio.play('spark', { pos: v, vol: 0.12, vary: 0.2 }); }
+    if (pm && v.panel != null && Math.abs((v.plv ?? -1) - lv) > 0.03) { v.plv = lv; _lc.setRGB(0.05 + 2.15 * lv, 0.05 + 2.0 * lv, 0.05 + 1.75 * lv); pm.setColorAt(v.panel, _lc); pmDirty = true; }
+  }
+  if (pmDirty) pm.instanceColor.needsUpdate = true;
+  { let L = 0; for (const v of vl) { const d2 = (v.x - cp.x) ** 2 + (v.y - cp.y) ** 2 + (v.z - cp.z) ** 2; if (d2 < 400) L += (v.lv ?? 1) * v.intensity / (d2 + 6); } g.localLight = A.id === 'outdoor' ? 1 : Math.min(1.2, 0.12 + L / 9); }
   for (let i = 0; i < lightPool.length; i++) {
     const l = lightPool[i]; const v = l.userData.v;
     if (i === lightPool.length - 1) { l.userData.sparkT = (l.userData.sparkT || 0) - dt; l.intensity = l.userData.sparkT > 0 ? 40 * Math.random() : 0; l.distance = 18; continue; }
     if (!v) { l.intensity = 0; continue; }
     l.userData.fade = Math.min(1, (l.userData.fade || 0) + dt * 3);
-    let f = 1; if (v.flicker) f = 0.75 + 0.25 * Math.sin(t * 13 + v.x) * Math.sin(t * 7.3 + v.z) + (Math.sin(t * 2.1 + v.x * 3) > 0.92 ? -0.6 : 0);
-    l.intensity = v.intensity * f * l.userData.fade;
+    l.intensity = v.intensity * (v.lv ?? 1) * l.userData.fade;
   }
 }
 
@@ -405,7 +437,7 @@ function renderStep(dt) {
     if (steps === 6) acc = 0;
     g.weapons.update(dt, true);
     g.enemies.update(dt, t);
-    g.director.update(dt); g.story.update(dt);
+    g.director.update(dt); g.story.update(dt); g.scares.update(dt);
     updateInteract(dt);
     P.surface = g.area.id === 'outdoor' && g.area.terrain.mask(P.pos.x, P.pos.z)[0] < 0.3 ? 'grass' : 'concrete';
     if (g.time - lastSave > 45 && g.area.id === 'outdoor') save();
