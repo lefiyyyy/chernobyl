@@ -1,10 +1,10 @@
 // Static game data: weapons, items, loot tables, documents, artifacts.
 export const WEAPONS = {
   knife: { name: 'Combat Knife', slot: 1, melee: true, dmg: 55, rate: 0.48, range: 2.1, sound: 'whoosh' },
-  pm: { name: 'PM Pistol', slot: 2, mag: 8, ammo: '9x18', dmg: 26, rate: 0.15, spread: 0.014, ads: 0.004, recoil: 0.018, reload: 1.45, sound: 'pistol', rsound: 'pistol_reload', range: 90, auto: false, zoom: 1.25, price: 300 },
+  pm: { name: 'Service Pistol', slot: 2, mag: 8, ammo: '9x18', dmg: 26, rate: 0.15, spread: 0.014, ads: 0.004, recoil: 0.018, reload: 1.45, sound: 'pistol', rsound: 'pistol_reload', range: 90, auto: false, zoom: 1.25, price: 300 },
   toz: { name: 'TOZ-34 Shotgun', slot: 3, mag: 2, ammo: '12g', dmg: 13, pellets: 10, rate: 0.32, spread: 0.055, ads: 0.04, recoil: 0.06, reload: 2.0, sound: 'shotgun', rsound: 'sg_reload', range: 40, auto: false, zoom: 1.2, price: 900 },
   ak: { name: 'AK-74', slot: 4, mag: 30, ammo: '5.45', dmg: 29, rate: 0.092, spread: 0.022, ads: 0.0035, recoil: 0.014, reload: 2.25, sound: 'ak', rsound: 'rifle_reload', range: 160, auto: true, zoom: 1.45, price: 2400 },
-  svd: { name: 'SVD Marksman Rifle', slot: 5, mag: 10, ammo: '7.62', dmg: 115, rate: 0.42, spread: 0.03, ads: 0.0004, recoil: 0.05, reload: 2.6, sound: 'sniper', rsound: 'rifle_reload', range: 400, auto: false, zoom: 4.2, scope: true, price: 4200 },
+  svd: { name: 'Scoped M91/30 Rifle', slot: 5, mag: 10, ammo: '7.62', dmg: 115, rate: 0.42, spread: 0.03, ads: 0.0004, recoil: 0.05, reload: 2.6, sound: 'sniper', rsound: 'rifle_reload', range: 400, auto: false, zoom: 4.2, scope: true, price: 4200 },
 };
 export const WEAPON_ORDER = ['knife', 'pm', 'toz', 'ak', 'svd'];
 export const AMMO = { '9x18': { name: '9×18 mm', price: 6, pack: 16 }, '12g': { name: '12 gauge', price: 14, pack: 8 }, '5.45': { name: '5.45×39 mm', price: 10, pack: 30 }, '7.62': { name: '7.62×54R', price: 22, pack: 10 } };

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { MAT, TEXC } from '../gfx/materials.js';
 import { box, cyl, sphere, capsule, xf, merge, torus } from '../gfx/geo.js';
-import { maskGeometry } from '../world/props.js';
+import { maskGeometry, scanMaskParts } from '../world/props.js';
+import { MODELS } from '../gfx/models.js';
 import { Audio } from '../core/audio.js';
 
 // ======================= rigid-skinned procedural creatures =======================
@@ -63,20 +64,27 @@ function humanoid(o) {
   const uaL = r.bone('uaL', chest, 0.2 * s * (o.wide || 1), 0.2 * s, 0), faL = r.bone('faL', uaL, 0, -0.3 * s * (o.arm || 1), 0), uaR = r.bone('uaR', chest, -0.2 * s * (o.wide || 1), 0.2 * s, 0), faR = r.bone('faR', uaR, 0, -0.3 * s * (o.arm || 1), 0);
   const thL = r.bone('thL', hips, 0.1 * s, -0.04 * s, 0), shL = r.bone('shL', thL, 0, -0.44 * s * L, 0), thR = r.bone('thR', hips, -0.1 * s, -0.04 * s, 0), shR = r.bone('shR', thR, 0, -0.44 * s * L, 0);
   const cl = o.clothMat, sk = o.skinMat; const th = o.thin || 1, bulk = o.bulk || 1;
-  r.part(hips, box(0.34 * s * bulk, 0.2 * s, 0.22 * s * bulk), cl, 0, 0.02 * s, 0);
-  r.part(spine, box(0.32 * s * bulk * th, 0.26 * s, 0.2 * s * bulk), o.torsoMat ?? cl, 0, 0.12 * s, 0);
-  r.part(chest, box(0.42 * s * bulk * th, 0.3 * s, 0.24 * s * bulk), o.torsoMat ?? cl, 0, 0.12 * s, 0);
-  r.part(neck, cyl(0.05 * s, 0.06 * s, 0.1 * s, 6), sk, 0, 0.0, 0);
+  // rounded anatomy: scaled capsules/spheres instead of boxes
+  r.part(hips, sphere(0.17 * s * bulk, 14, 10), cl, 0, 0.03 * s, 0, 0, 0, 0, 1.0, 0.62, 0.74);
+  r.part(spine, capsule(0.15 * s * bulk * th, 0.1 * s, 4, 14), o.torsoMat ?? cl, 0, 0.12 * s, 0, 0, 0, 0, 1, 1, 0.72);
+  r.part(chest, capsule(0.185 * s * bulk * th, 0.12 * s, 5, 16), o.torsoMat ?? cl, 0, 0.12 * s, 0, 0, 0, 0, 1.12, 1, 0.66);
+  r.part(chest, capsule(0.06 * s * bulk, 0.3 * s * bulk * th, 3, 10), o.torsoMat ?? cl, 0, 0.24 * s, -0.01 * s, 0, 0, Math.PI / 2, 1, 1, 0.9); // shoulder line
+  r.part(neck, cyl(0.048 * s, 0.06 * s, 0.12 * s, 10), sk, 0, 0.0, 0);
   for (const [ua, fa, sx] of [[uaL, faL, 1], [uaR, faR, -1]]) {
-    r.part(ua, capsule(0.055 * s * th * (o.armBulk || 1), 0.2 * s * (o.arm || 1), 2, 6), o.sleeveMat ?? cl, 0, -0.15 * s * (o.arm || 1), 0);
-    r.part(fa, capsule(0.045 * s * th * (o.armBulk || 1), 0.22 * s * (o.arm || 1), 2, 6), o.forearmMat ?? sk, 0, -0.16 * s * (o.arm || 1), 0);
-    r.part(fa, box(0.07 * s * (o.armBulk || 1), 0.11 * s * (o.hand || 1), 0.04 * s), sk, 0, -0.34 * s * (o.arm || 1) - 0.04 * s * (o.hand || 1), 0);
-    if (o.claws) for (let k = 0; k < 3; k++) r.part(fa, box(0.012 * s, 0.16 * s, 0.012 * s), sk, (k - 1) * 0.025 * s, -0.48 * s * (o.arm || 1), 0.02 * s, 0.3, 0, 0);
+    const A = o.arm || 1, AB = o.armBulk || 1;
+    r.part(ua, sphere(0.07 * s * th * AB, 10, 8), o.sleeveMat ?? cl, 0, -0.02 * s, 0, 0, 0, 0, 1, 0.9, 1); // deltoid
+    r.part(ua, capsule(0.055 * s * th * AB, 0.2 * s * A, 4, 10), o.sleeveMat ?? cl, 0, -0.15 * s * A, 0);
+    r.part(fa, capsule(0.046 * s * th * AB, 0.21 * s * A, 4, 10), o.forearmMat ?? sk, 0, -0.16 * s * A, 0, 0, 0, 0, 1, 1, 0.85);
+    r.part(fa, capsule(0.032 * s * AB, 0.06 * s * (o.hand || 1), 3, 8), sk, 0, -0.34 * s * A - 0.04 * s * (o.hand || 1), 0.005, 0, 0, 0, 1.2, 1, 0.65);
+    r.part(fa, capsule(0.013 * s, 0.04 * s, 2, 6), sk, 0.03 * sx * s, -0.35 * s * A, 0.025 * s, 0.4, 0, sx * 0.5); // thumb
+    if (o.claws) for (let k = 0; k < 3; k++) r.part(fa, cyl(0.002 * s, 0.009 * s, 0.16 * s, 5), sk, (k - 1) * 0.025 * s, -0.48 * s * A, 0.02 * s, 0.3, 0, 0);
   }
   for (const [t, sh] of [[thL, shL], [thR, shR]]) {
-    r.part(t, capsule(0.075 * s * th * bulk, 0.3 * s * L, 2, 6), o.legMat ?? cl, 0, -0.22 * s * L, 0);
-    r.part(sh, capsule(0.06 * s * th * bulk, 0.32 * s * L, 2, 6), o.legMat ?? cl, 0, -0.22 * s * L, 0);
-    r.part(sh, box(0.1 * s, 0.07 * s, 0.24 * s), o.bootMat ?? cl, 0, -0.44 * s * L, 0.04 * s);
+    r.part(t, capsule(0.078 * s * th * bulk, 0.28 * s * L, 4, 12), o.legMat ?? cl, 0, -0.22 * s * L, 0, 0, 0, 0, 1, 1, 0.92);
+    r.part(sh, sphere(0.062 * s * th * bulk, 10, 8), o.legMat ?? cl, 0, 0, 0.01 * s); // knee
+    r.part(sh, capsule(0.058 * s * th * bulk, 0.3 * s * L, 4, 12), o.legMat ?? cl, 0, -0.22 * s * L, 0, 0, 0, 0, 1, 1, 0.9);
+    r.part(sh, capsule(0.055 * s, 0.15 * s, 4, 10), o.bootMat ?? cl, 0, -0.45 * s * L, 0.045 * s, Math.PI / 2, 0, 0, 1.05, 1, 0.72);
+    r.part(sh, cyl(0.06 * s, 0.062 * s, 0.14 * s, 10), o.bootMat ?? cl, 0, -0.39 * s * L, 0);
   }
   return { r, B: { hips, spine, chest, neck, head, uaL, faL, uaR, faR, thL, shL, thR, shR } };
 }
@@ -87,8 +95,10 @@ function template(kind) {
   if (kind === 'husk') {
     const ml = [M.flesh, M.rags, M.eyeY];
     const { r, B } = humanoid({ s: 1, clothMat: 1, skinMat: 0, torsoMat: 0, sleeveMat: 1, forearmMat: 0, thin: 0.8, arm: 1.18, claws: true, legMat: 1 });
-    r.part(B.head, sphere(0.12, 10, 8), 0, 0, 0.1, 0.01, 0, 0, 0, 0.95, 1.15, 1.05);
-    r.part(B.head, box(0.1, 0.05, 0.08), 0, 0, 0.02, 0.06, 0.3, 0, 0);
+    r.part(B.head, sphere(0.12, 16, 12), 0, 0, 0.1, 0.01, 0, 0, 0, 0.95, 1.15, 1.05);
+    const hm = scanMaskParts('old_gas_mask', 0);
+    if (hm) for (const [mg, mm] of hm) { ml.push(mm); r.part(B.head, mg, ml.length - 1, 0.0, 0.085, 0.035, 0.18, 0.12, -0.1, 1.08); }
+    else r.part(B.head, box(0.1, 0.05, 0.08), 0, 0, 0.02, 0.06, 0.3, 0, 0);
     r.part(B.head, sphere(0.018, 6, 4), 2, 0.04, 0.12, 0.105); r.part(B.head, sphere(0.018, 6, 4), 2, -0.04, 0.12, 0.105);
     r.part(B.chest, box(0.44, 0.12, 0.26), 1, 0, 0.0, 0); // torn shirt band
     for (let k = 0; k < 4; k++) r.part(B.chest, box(0.3, 0.012, 0.02), 0, 0, 0.06 + k * 0.045, 0.125); // ribs
@@ -99,12 +109,20 @@ function template(kind) {
     r.part(B.chest, box(0.46, 0.34, 0.28), 1, 0, 0.12, 0); // vest
     for (let k = 0; k < 3; k++) r.part(B.chest, box(0.08, 0.12, 0.05), 1, -0.12 + k * 0.12, 0.05, 0.16);
     r.part(B.chest, box(0.3, 0.38, 0.14), 1, 0, 0.12, -0.2); // pack
-    r.part(B.head, sphere(0.125, 10, 8), 1, 0, 0.13, -0.01, 0, 0, 0, 1.05, 0.75, 1.1); // helmet
-    r.part(B.head, sphere(0.105, 10, 8), 2, 0, 0.07, 0.03, 0, 0, 0, 0.95, 1.05, 1.05); // mask
-    r.part(B.head, cyl(0.03, 0.03, 0.01, 10), 3, 0.045, 0.1, 0.12, Math.PI / 2 - 0.3, 0, 0); r.part(B.head, cyl(0.03, 0.03, 0.01, 10), 3, -0.045, 0.1, 0.12, Math.PI / 2 - 0.3, 0, 0);
-    r.part(B.head, cyl(0.04, 0.045, 0.09, 8), 1, 0, 0.01, 0.15, Math.PI / 2 + 0.4, 0, 0); // filter
-    // rifle in right hand (points forward +Z)
-    r.part(B.faR, box(0.05, 0.08, 0.7), 1, 0, -0.36, 0.22); r.part(B.faR, box(0.03, 0.15, 0.05), 1, 0, -0.44, 0.15, -0.3, 0, 0); r.part(B.faR, cyl(0.012, 0.012, 0.3, 6), 1, 0, -0.34, 0.68, Math.PI / 2, 0, 0);
+    r.part(B.head, sphere(0.128, 18, 12, 0.5), 1, 0, 0.14, -0.015, 0, 0, 0, 1.06, 0.74, 1.12); // helmet
+    r.part(B.head, cyl(0.135, 0.14, 0.02, 18), 1, 0, 0.115, -0.015, 0, 0, 0, 1.06, 1, 1.12); // helmet rim
+    const sm = scanMaskParts('old_gas_mask', 0);
+    if (sm) { for (const [mg, mm] of sm) { ml.push(mm); r.part(B.head, mg, ml.length - 1, 0, 0.075, 0.0, 0, 0, 0, 1.13); } }
+    else {
+      r.part(B.head, sphere(0.105, 10, 8), 2, 0, 0.07, 0.03, 0, 0, 0, 0.95, 1.05, 1.05);
+      r.part(B.head, cyl(0.03, 0.03, 0.01, 10), 3, 0.045, 0.1, 0.12, Math.PI / 2 - 0.3, 0, 0); r.part(B.head, cyl(0.03, 0.03, 0.01, 10), 3, -0.045, 0.1, 0.12, Math.PI / 2 - 0.3, 0, 0);
+      r.part(B.head, cyl(0.04, 0.045, 0.09, 8), 1, 0, 0.01, 0.15, Math.PI / 2 + 0.4, 0, 0);
+    }
+    r.part(B.hips, capsule(0.07, 0.1, 3, 10), 1, 0.17, -0.02, 0.05, 0, 0, 0, 1, 1, 0.8); // mask canister bag
+    // rifle in right hand (points forward +Z) — photoscanned bolt-action if available
+    const RF = MODELS.bolt_action_rifle_7_62;
+    if (RF) { for (const p of RF.parts) { ml.push(p.mat); r.part(B.faR, p.geo, ml.length - 1, 0, -0.39, 0.2, 0, -Math.PI / 2, 0, 0.95); } }
+    else { r.part(B.faR, box(0.05, 0.08, 0.7), 1, 0, -0.36, 0.22); r.part(B.faR, box(0.03, 0.15, 0.05), 1, 0, -0.44, 0.15, -0.3, 0, 0); r.part(B.faR, cyl(0.012, 0.012, 0.3, 6), 1, 0, -0.34, 0.68, Math.PI / 2, 0, 0); }
     T = r.build(ml);
   } else if (kind === 'wraith') {
     const ml = [M.pale, M.rags, M.eyeW];
@@ -216,7 +234,7 @@ class Enemy {
     const D = this.D; this.pos.set(x, y, z); this.home.set(x, y, z); this.vel.set(0, 0, 0); this.yaw = o.yaw ?? Math.random() * 6.28;
     this.hp = (o.hp || D.hp) * ((this.mgr.g.S && this.mgr.g.S.ng) ? 1.35 : 1); this.maxHp = this.hp; this.dead = false; this.deadT = 0; this.state = o.state || 'idle'; this.alertT = 0; this.attackT = 0; this.windup = 0; this.phase = Math.random() * 10;
     this.flinch = 0; this.lastSeen = new THREE.Vector3(); this.seeT = 0; this.growlT = 2 + Math.random() * 6; this.strafe = Math.random() < 0.5 ? 1 : -1; this.burstN = 0; this.fireT = 1 + Math.random(); this.detour = 0; this.detourT = 0;
-    this.leap = 0; this.blinkT = 0; this.charge = 0; this.spitT = 6; this.pulseT = 10; this.slam = null; this.summonT = 0; this.stage = 0; this.tag = o.tag || null; this.looted = false; this.wander = o.wander ?? true;
+    this.leap = 0; this.blinkT = 0; this.charge = 0; this.spitT = 6; this.pulseT = 10; this.slam = null; this.summonT = 0; this.stage = 0; this.tag = o.tag || null; this.looted = false; this.wander = o.wander ?? true; this.dmgMul = o.dmgMul || 1;
     this.mesh.visible = true; this.mesh.position.copy(this.pos); this.mesh.rotation.set(0, this.yaw, 0);
     for (const k in this.B) { this.B[k].position.copy(this.rest[k]); this.B[k].rotation.set(0, 0, 0); }
     if (this.kind === 'maskborn') { this.trail.length = 0; for (let i = 0; i < 80; i++) this.trail.push(new THREE.Vector3(x, y, z - i * 0.12)); }
@@ -302,7 +320,7 @@ class Enemy {
       this.windup -= dt; speed *= 0.2; face = Math.atan2(dx, dz);
       if (this.windup <= 0) {
         this.attackT = this.kind === 'hound' ? 0.9 : this.kind === 'brute' ? 1.8 : 1.1; this.swingT = 0.35;
-        if (dist < D.reach + 0.6 && Math.abs(dy) < 2.2) { P.damage(D.dmg * ((this.mgr.g.S && this.mgr.g.S.ng) ? 1.3 : 1), this.pos.x, this.pos.z); if (this.kind === 'wraith') P.dose += 25; if (this.kind === 'brute') { P.vel.x += dx / dist * 9; P.vel.z += dz / dist * 9; P.vel.y = 4; P.onGround = false; g.fx.explosion(this.pos.x + dx / dist * 2, this.pos.y, this.pos.z + dz / dist * 2, 0.4); } }
+        if (dist < D.reach + 0.6 && Math.abs(dy) < 2.2) { P.damage(D.dmg * this.dmgMul * ((this.mgr.g.S && this.mgr.g.S.ng) ? 1.3 : 1), this.pos.x, this.pos.z); if (this.kind === 'wraith') P.dose += 25; if (this.kind === 'brute') { P.vel.x += dx / dist * 9; P.vel.z += dz / dist * 9; P.vel.y = 4; P.onGround = false; g.fx.explosion(this.pos.x + dx / dist * 2, this.pos.y, this.pos.z + dz / dist * 2, 0.4); } }
         Audio.play(this.kind === 'hound' ? 'dog2' : 'whoosh', { pos: this.pos, vol: 0.6, vary: 0.2 });
         this.state = 'chase';
       }
@@ -320,7 +338,7 @@ class Enemy {
     const ddx = tx - mx, ddy = ty - my, ddz = tz - mz, L = Math.hypot(ddx, ddy, ddz);
     g.fx.muzzle(mx, my, mz, ddx / L, ddy / L, ddz / L, 0.8); g.fx.tracer(mx, my, mz, ddx / L, ddy / L, ddz / L, L, [1, 0.6, 0.3]); g.muzzleLight(mx, my, mz);
     Audio.play('ak', { pos: this.pos, vol: 0.75, vary: 0.08, rate: 0.95 });
-    if (hit && g.area.world.los(mx, my, mz, P.eye.x, P.eye.y, P.eye.z)) P.damage(this.D.dmg * ((g.S && g.S.ng) ? 1.3 : 1), this.pos.x, this.pos.z);
+    if (hit && g.area.world.los(mx, my, mz, P.eye.x, P.eye.y, P.eye.z)) P.damage(this.D.dmg * this.dmgMul * ((g.S && g.S.ng) ? 1.3 : 1), this.pos.x, this.pos.z);
     else { const h = g.area.world.raycast(mx, my, mz, ddx / L, ddy / L, ddz / L, 120); if (h) { g.fx.impact(h.x, h.y, h.z, h.nx, h.ny, h.nz, 'concrete'); if (h.t > L - 3 && Math.random() < 0.5) Audio.play('ricochet', { pos: h, vol: 0.5, vary: 0.2 }); } }
   }
   updateAlly(dt, t) {

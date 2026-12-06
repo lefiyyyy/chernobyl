@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MODELS } from '../gfx/models.js';
 import { box, cyl, sphere, torus, capsule, xf, merge } from '../gfx/geo.js';
 import { MAT } from '../gfx/materials.js';
 
@@ -16,6 +17,12 @@ export class Kit {
     return this.w.add(wx, this.fy + ly, wz, hx, hy, hz, this.fr + ry, tag);
   }
   r() { return this.rng(); }
+  // place a photoscanned model (instanced at build time) in the current frame
+  model(name, lx = 0, ly = 0, lz = 0, ry = 0, s = 1, rx = 0, rz = 0) {
+    if (!this.placer || !MODELS[name]) return false;
+    const wx = this.fx + lx * this.c + lz * this.s, wz = this.fz - lx * this.s + lz * this.c;
+    return this.placer.add(name, wx, this.fy + ly, wz, this.fr + ry, s, rx, rz);
+  }
 }
 export function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
@@ -69,10 +76,11 @@ export function wagon(k, paint = MAT.paintGreen) {
   k.col(0, 2.6, 0, 1.6, 2.6, 9.5);
 }
 export function barrel(k, mat = MAT.paintYellow, tipped = false) {
+  if (k.model('Barrel_01', 0, tipped ? 0.29 : 0, 0, k.r() * 6, 1.05, tipped ? Math.PI / 2 : 0)) { if (tipped) k.col(0, 0.3, 0, 0.3, 0.3, 0.46); else k.col(0, 0.46, 0, 0.3, 0.46, 0.3); return; }
   if (tipped) { k.part(cyl(0.32, 0.32, 0.9, 12, 1), mat, 0, 0.32, 0, Math.PI / 2, 0, 0); k.col(0, 0.32, 0, 0.32, 0.32, 0.45); }
   else { k.part(cyl(0.32, 0.32, 0.9, 12, 1), mat, 0, 0.45, 0); k.part(torus(0.32, 0.025, 4, 14), MAT.rustDark, 0, 0.6, 0, Math.PI / 2, 0, 0); k.col(0, 0.45, 0, 0.32, 0.45, 0.32); }
 }
-export function crate(k, s = 1) { k.part(B(1.1 * s, 0.8 * s, 0.8 * s, 1), MAT.wood, 0, 0.4 * s, 0); k.col(0, 0.4 * s, 0, 0.55 * s, 0.4 * s, 0.4 * s); }
+export function crate(k, s = 1) { if (k.model('wooden_military_crate', 0, 0, 0, 0, s * 0.95)) { k.col(0, 0.23 * s, 0, 0.6 * s, 0.23 * s, 0.26 * s); if (s > 0.7 && k.r() < 0.5) k.model('ammo_box', 0.25 * s, 0.445 * s, 0, k.r() * 0.6, 1.1); return; } k.part(B(1.1 * s, 0.8 * s, 0.8 * s, 1), MAT.wood, 0, 0.4 * s, 0); k.col(0, 0.4 * s, 0, 0.55 * s, 0.4 * s, 0.4 * s); }
 export function lampPost(k) {
   k.part(cyl(0.08, 0.12, 9, 8), MAT.paintGrey, 0, 4.5, 0); k.part(B(0.12, 0.12, 1.6), MAT.paintGrey, 0, 8.9, 0.75); k.part(B(0.35, 0.18, 0.6), MAT.paintGrey, 0, 8.8, 1.5);
   k.col(0, 4.5, 0, 0.14, 4.5, 0.14);
@@ -91,6 +99,7 @@ export function pylon(k, h = 26) {
 }
 // ---------------- interior furniture ----------------
 export function bed(k, messy = true) {
+  if (k.model('old_bed_frame', 0, 0, 0, 0, 1)) { k.part(B(0.82, 0.13, 1.82), MAT.mattress, 0, 0.5, 0.05, messy ? 0.03 : 0, 0, messy ? -0.05 : 0); if (messy) k.part(B(0.8, 0.05, 0.85), MAT.clothWhite, 0.05, 0.6, 0.4, 0.05, 0.2, 0.04); k.col(0, 0.4, 0, 0.46, 0.4, 1.0); return; }
   const m = MAT.paintGrey;
   k.part(B(0.95, 0.05, 2.0), m, 0, 0.5, 0); k.part(B(0.9, 0.16, 1.9), MAT.mattress, 0, 0.6, 0, messy ? 0.03 : 0, 0, messy ? -0.04 : 0);
   for (const [x, z] of [[-0.44, -0.96], [0.44, -0.96], [-0.44, 0.96], [0.44, 0.96]]) k.part(cyl(0.025, 0.025, 0.5, 6), m, x, 0.25, z);
@@ -102,8 +111,10 @@ export function locker(k, open = false) {
   if (open) k.part(B(0.6, 1.8, 0.03), MAT.paintGreen, 0.55, 0.95, 0.5, 0, -1.2, 0); else k.part(B(0.04, 0.3, 0.04), MAT.rustDark, 0.2, 1.0, 0.26);
   k.col(0, 0.95, 0, 0.3, 0.95, 0.25);
 }
-export function cabinet(k) { k.part(B(1.0, 1.7, 0.45), MAT.paintGrey, 0, 0.85, 0); k.part(B(0.9, 0.7, 0.03), MAT.glass, 0, 1.3, 0.23); k.part(B(0.9, 0.04, 0.4), MAT.paintGrey, 0, 1.1, 0); k.col(0, 0.85, 0, 0.5, 0.85, 0.23); }
-export function desk(k) {
+export function cabinet(k) { if (k.model('drawer_cabinet', 0, 0, 0, 0, 0.92)) { k.col(0, 0.85, 0, 0.53, 0.85, 0.23); return; } k.part(B(1.0, 1.7, 0.45), MAT.paintGrey, 0, 0.85, 0); k.part(B(0.9, 0.7, 0.03), MAT.glass, 0, 1.3, 0.23); k.part(B(0.9, 0.04, 0.4), MAT.paintGrey, 0, 1.1, 0); k.col(0, 0.85, 0, 0.5, 0.85, 0.23); }
+export function desk(k, school = false) {
+  if (school && k.model('SchoolDesk_01', 0, 0, 0, Math.PI, 1)) { if (k.r() < 0.7) k.model('SchoolChair_01', (k.r() - 0.5) * 0.2, 0, 0.5, (k.r() - 0.5) * 0.5, 1); else k.model('SchoolChair_01', 0.3, 0.25, 0.7, 0.4, 1, 0, Math.PI / 2); k.col(0, 0.4, 0.15, 0.38, 0.4, 0.5); return; }
+  if (!school && k.model('metal_office_desk', 0, 0, 0, Math.PI, 0.75)) { if (k.r() < 0.4) k.model('Television_01', (k.r() - 0.5) * 0.6, 0.59, 0, Math.PI + (k.r() - 0.5) * 0.6, 0.8); k.col(0, 0.3, 0, 0.75, 0.3, 0.36); return; }
   k.part(B(1.2, 0.04, 0.55), MAT.woodDark, 0, 0.74, 0); k.part(B(1.1, 0.5, 0.03), MAT.paintGreen, 0, 0.47, -0.25);
   for (const x of [-0.56, 0.56]) k.part(B(0.04, 0.74, 0.5), MAT.paintGreen, x, 0.37, 0);
   // chair
@@ -115,6 +126,7 @@ export function table(k, w = 1.6, d = 0.8) { k.part(B(w, 0.05, d), MAT.woodDark,
 export function chairFallen(k) { k.part(B(0.4, 0.04, 0.4), MAT.woodDark, 0, 0.2, 0, 1.3, 0.4, 0); k.part(B(0.4, 0.35, 0.03), MAT.woodDark, 0, 0.08, 0.3, 0.2, 0.4, 0); }
 export function gurney(k) { k.part(B(0.7, 0.06, 1.9), MAT.paintGrey, 0, 0.8, 0); k.part(B(0.65, 0.08, 1.8), MAT.clothWhite, 0, 0.86, 0); for (const z of [-0.85, 0.85]) for (const x of [-0.3, 0.3]) { k.part(cyl(0.02, 0.02, 0.75, 5), MAT.rustDark, x, 0.4, z); k.part(cyl(0.06, 0.06, 0.04, 8), MAT.black, x, 0.06, z, Math.PI / 2, 0, 0); } k.col(0, 0.45, 0, 0.36, 0.45, 0.95); }
 export function wheelchair(k) {
+  if (k.model('wheelchair_01', 0, 0, 0, 0, 1)) { k.col(0, 0.45, 0, 0.35, 0.45, 0.4); return; }
   for (const x of [-0.32, 0.32]) { k.part(torus(0.3, 0.025, 4, 16), MAT.rustDark, x, 0.32, 0, 0, Math.PI / 2, 0); }
   k.part(B(0.55, 0.05, 0.45), MAT.black, 0, 0.5, 0); k.part(B(0.55, 0.5, 0.04), MAT.black, 0, 0.78, -0.22); k.part(B(0.6, 0.03, 0.03), MAT.rustDark, 0, 1.0, -0.28);
   k.col(0, 0.45, 0, 0.35, 0.45, 0.32);
@@ -166,10 +178,20 @@ function buildMaskGeos() {
   rub.push(xf(cyl(0.012, 0.012, 0.25, 5), 0.08, 0.015, 0.25, 1.4, 0.6, 0));
   maskGeo = { rub: merge(rub), gl: merge(gl), met: merge(met) };
 }
+const scanMasks = {};
+export function scanMaskParts(name = 'old_gas_mask_lod', lift = 0.09) {
+  const key = name + lift; if (scanMasks[key] !== undefined) return scanMasks[key]; const M = MODELS[name]; if (!M) return (scanMasks[key] = false);
+  // cut away the hose & canister (everything well below the facepiece) and lift so it rests on the floor when laid face-up
+  return (scanMasks[key] = M.parts.map((p) => {
+    const pos = p.geo.attributes.position, idx = p.geo.index; const keep = [];
+    for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2); if (pos.getY(a) > -0.17 && pos.getY(b) > -0.17 && pos.getY(c) > -0.17) keep.push(a, b, c); }
+    const g = p.geo.clone(); g.setIndex(keep); g.translate(0, 0, lift); return [g, p.mat];
+  }));
+}
 export function gasMaskField(parent, list) { // list of [x,y,z,ry,rx]
   if (!maskGeo) buildMaskGeos();
-  const out = [];
-  for (const [geo, mat] of [[maskGeo.rub, MAT.rubber], [maskGeo.gl, MAT.glass], [maskGeo.met, MAT.olive]]) {
+  const out = []; const sm = scanMaskParts();
+  for (const [geo, mat] of sm || [[maskGeo.rub, MAT.rubber], [maskGeo.gl, MAT.glass], [maskGeo.met, MAT.olive]]) {
     const im = new THREE.InstancedMesh(geo, mat, list.length); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     list.forEach((t, i) => { e.set(t[4] || 0, t[3], t[5] || 0); q.setFromEuler(e); m4.compose(new THREE.Vector3(t[0], t[1], t[2]), q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); });
     im.castShadow = false; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im); out.push(im);

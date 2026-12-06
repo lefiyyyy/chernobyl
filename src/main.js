@@ -16,6 +16,7 @@ import { FX, makeShaft } from './game/fx.js';
 import { Story, Director, newState, STAGES } from './game/story.js';
 import { TIPS, WEAPONS, ITEMS } from './game/data.js';
 import { buildHeli } from './game/heli.js';
+import { loadModels } from './gfx/models.js';
 import { HUD } from './ui/hud.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,7 +63,7 @@ async function boot() {
   renderer.setPixelRatio(q.dpr);
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
   camera = new THREE.PerspectiveCamera(g.fov, 1, 0.08, q.far); scene.add(camera);
-  g.TEXC = TEXC; g.scene = scene; g.camera = camera; g.renderer = renderer; g.q = q;
+  g.TEXC = TEXC; g.Input = Input; g.scene = scene; g.camera = camera; g.renderer = renderer; g.q = q;
   post = new Post(renderer, q); g.post = post;
   Audio.init(); Audio.applyVolume();
   const settings = JSON.parse(SDK.getItem('settings') || '{}');
@@ -71,7 +72,8 @@ async function boot() {
   // ---- assets
   loadText('LOADING SOUNDS'); const aP = Audio.loadAll((p) => loadBar(0.05 + p * 0.2));
   buildCanvasTextures(q); loadBar(0.08);
-  loadText('LOADING TEXTURES'); await loadTextures(q, (p) => loadBar(0.1 + p * 0.3));
+  loadText('LOADING TEXTURES'); await loadTextures(q, (p) => loadBar(0.1 + p * 0.25));
+  loadText('LOADING MODELS'); await loadModels(q, (p) => loadBar(0.35 + p * 0.1));
   await aP;
   loadText('BUILDING THE ZONE'); await frame();
   atmo = new Atmosphere(scene, renderer, q); g.atmo = atmo; atmo.onLightning = () => { Audio.play('thunder', { vol: 0.8, delay: 0.6 + Math.random() * 1.5 }); };
@@ -88,7 +90,7 @@ async function boot() {
   g.fx = new FX(scene, q); g.enemies = new Enemies(g); g.weapons = new Weapons(g); g.hud = new HUD(g); g.director = new Director(g); g.story = new Story(g);
   setNotify((t) => g.hud.notify(t, 3, 'bad'));
   g.fx.onSpark = (s) => { Audio.play('spark', { pos: s, vol: 0.9, vary: 0.2 }); const l = lightPool[lightPool.length - 1]; if (l) { l.userData.sparkT = 0.18; l.position.set(s.x, s.y, s.z); l.color.setHex(0xa0c8ff); } };
-  heli = buildHeli(); scene.add(heli); heli.visible = false;
+  heli = buildHeli(); scene.add(heli); heli.visible = false; g.heli = heli; g.post = post; g.setupArea = setupArea;
   // ---- warm up: compile every shader in every area so nothing hitches mid-game
   loadText('COMPILING SHADERS'); await frame();
   g.enemies.prewarm({ husk: 4, raven: 3, hound: 3, wraith: 2, brute: 1, maskborn: 1, shepherd: 1, ally: 1, civ_petro: 1, civ_yuri: 1, civ_sych: 1, civ_nadia: 1, civ_lyosha: 1 });
@@ -149,7 +151,7 @@ function setupArea(id) {
   for (const l of lightPool) { l.intensity = 0; l.userData.v = null; }
   g.story.enterArea(A); g.hud.dirty = true;
 }
-function goArea(id, instant) {
+function goArea(id, instant, entry) {
   const S = g.S; const from = g.area ? g.area.id : 'outdoor';
   if (from === 'outdoor' && g.player) g.lastOutdoor = g.player.pos.clone();
   const doIt = () => {
@@ -157,8 +159,10 @@ function goArea(id, instant) {
     setupArea(id); const A = g.area;
     if (id === 'outdoor') {
       const door = { hospital: [POI.hospital.door.x, POI.hospital.door.z + 3.5, 0], school: [POI.school.door.x, POI.school.door.z + 3.5, 0], plant: [POI.ab.door.x, POI.ab.door.z - 3.5, Math.PI], bunker: [POI.dugaBunker.door.x, POI.dugaBunker.door.z + 3.5, 0] }[from];
-      if (door && from !== 'outdoor') place(door[0], door[1], door[2]); else if (S.pos) place(S.pos[0], S.pos[1], S.pos[2] || 0); else place(POI.lz.x, POI.lz.z, 0);
-    } else { const sp = A.spawn; g.player.place(sp.x, sp.y, sp.z, Math.PI); }
+      if (entry === 'roof') place(POI.roof.door.x - 2.4, POI.roof.door.z, Math.PI / 2);
+      else if (door && from !== 'outdoor') place(door[0], door[1], door[2]); else if (S.pos) place(S.pos[0], S.pos[1], S.pos[2] || 0); else place(POI.roof.x + 4, POI.roof.z + 2, -0.9);
+      if (from === 'plant' && entry !== 'roof' && S.stage === 0) { g.story.setStage(1); g.story.radio("Kestrel, you made it through. Orlova here. There's a samosel — an old resettler called Petro — west of Yanov station. Look for chimney smoke. He knows the Zone.", 8); }
+    } else { const sp = (entry === 'roof' && A.roofSpawn) || A.spawn; g.player.place(sp.x, sp.y, sp.z, sp.yaw ?? Math.PI); }
     Audio.play('door', { vol: 0.7 }); save();
   };
   if (instant) { doIt(); return; }
@@ -194,23 +198,23 @@ function dailyCheck() { if (g.story.dailyReady()) setTimeout(() => g.hud.notify(
 
 // ------------------------------------------------------------ intro (7 s, skippable)
 function playIntro() {
-  const S = g.S; const L = POI.lz; const T = g.area.terrain;
+  const S = g.S; const L = g.area.roofLand;
   intro = { t: 0, dur: 7 }; g.setPaused(true, 'intro'); g.setPaused(false, 'menu'); Input.enabled = true;
   heli.visible = true; heli.userData.snd = Audio.play('heli', { loop: true, vol: 0.9, bus: 'sfx', rev: 0 });
   $('cine').classList.remove('hidden'); $('skip').classList.remove('hidden'); $('hud').classList.add('hidden');
-  $('tc1').textContent = 'CHERNOBYL EXCLUSION ZONE'; $('tc2').textContent = 'PRIPYAT OUTSKIRTS — APRIL 2026'; $('titleCard').classList.remove('hidden');
-  g.player.place(L.x + 2, T.heightAt(L.x + 2, L.z), L.z, -0.6);
+  $('tc1').textContent = 'CHERNOBYL NPP — UNIT 3'; $('tc2').textContent = 'EXCLUSION ZONE · APRIL 2026'; $('titleCard').classList.remove('hidden');
+  g.player.place(L.x + 2, L.y, L.z, -0.6);
   const skip = () => { if (intro && intro.t > 0.4) endIntro(); };
   intro.skip = skip; $('c').addEventListener('pointerdown', skip, { once: false }); window.addEventListener('keydown', skip);
   SDK.gameplayStart();
 }
 function updateIntro(dt) {
   if (g.area.id !== 'outdoor') { endIntro(); return; }
-  const it = intro; it.t += dt; const t = it.t; const L = POI.lz; const T = g.area.terrain;
-  const gy = T.heightAt(L.x, L.z);
+  const it = intro; it.t += dt; const t = it.t; const L = g.area.roofLand;
+  const gy = L.y;
   // heli path: approach over the forest, flare, touch down
   const k = Math.min(1, t / 5.2); const e = 1 - Math.pow(1 - k, 2.4);
-  const sx = L.x + 150, sz = L.z + 120; heli.position.set(sx + (L.x - sx) * e, gy + 45 * (1 - e) * (1 - e) + 0.3 + Math.max(0, 1 - t / 5.2) * 2, sz + (L.z - sz) * e);
+  const sx = L.x - 170, sz = L.z - 150; heli.position.set(sx + (L.x - sx) * e, gy + 45 * (1 - e) * (1 - e) + 0.3 + Math.max(0, 1 - t / 5.2) * 2, sz + (L.z - sz) * e);
   heli.rotation.set(-0.18 * (1 - e) + (k > 0.75 ? 0.15 * Math.sin((k - 0.75) * 4 * Math.PI) : 0), Math.atan2(L.x - sx, L.z - sz), 0.05 * Math.sin(t * 1.3));
   if (t < 3.4) { // external tracking shot
     const c = heli.position; camera.position.set(c.x - 18 + t * 2, c.y + 4 - t * 0.6, c.z + 14 - t * 3); camera.lookAt(c.x, c.y + 1.5, c.z);
@@ -218,20 +222,20 @@ function updateIntro(dt) {
     const c = heli.position; const yaw = heli.rotation.y; camera.position.set(c.x + Math.cos(yaw) * 0.9, c.y + 2.2, c.z - Math.sin(yaw) * 0.9);
     camera.rotation.order = 'YXZ'; camera.rotation.set(-0.12 + Math.sin(t * 9) * 0.01 * (1 - k), yaw - Math.PI / 2 - 0.4, Math.sin(t * 2) * 0.02);
     if (!it.shots && t > 4.6) { it.shots = 1; Audio.play('mscream', { vol: 0.8 }); Audio.play('ak', { vol: 0.6, delay: 0.2 }); Audio.play('ak', { vol: 0.6, delay: 0.32 }); Audio.play('ricochet', { vol: 0.6, delay: 0.35 }); g.fx.sparksBurst(heli.position.x + 1.2, heli.position.y + 2.4, heli.position.z + 0.5, 30); g.player.shake = 0.6; }
-    if (t > 4.6 && Math.random() < 0.35) { const a = Math.random() * 6.28; g.fx.tracer(L.x + 25 * Math.cos(a), gy + 2, L.z - 30, -0.3 + Math.random() * 0.2, 0.02, 0.95, 40); }
+    if (t > 4.6 && Math.random() < 0.35) { const a = Math.random() * 6.28; g.fx.tracer(L.x + 16 * Math.cos(a), gy + 1.4, L.z - 18, -0.3 + Math.random() * 0.2, 0.02, 0.95, 40); }
   }
   camera.updateMatrixWorld(); g.player.shake = Math.max(0, g.player.shake - dt);
   if (t > 2.6) $('titleCard').classList.add('hidden');
   if (t >= it.dur) endIntro();
 }
 function endIntro() {
-  const S = g.S; const L = POI.lz; const T = g.area.terrain; S.intro = true;
+  const S = g.S; const L = g.area.roofLand; S.intro = true;
   $('c').removeEventListener('pointerdown', intro.skip); window.removeEventListener('keydown', intro.skip);
   intro = null; $('cine').classList.add('hidden'); $('skip').classList.add('hidden'); $('titleCard').classList.add('hidden'); $('hud').classList.remove('hidden');
-  heli.position.set(L.x - 9, T.heightAt(L.x - 9, L.z + 3) + 0.3, L.z + 3); heli.userData.leave = 0;
+  heli.position.set(L.x - 9, L.y + 0.3, L.z + 3); heli.userData.leave = 0;
   place(L.x + 4, L.z + 2, -0.9); g.player.fallStart = g.player.pos.y;
   g.setPaused(false, 'intro'); Input.clearEdges(); if (!SDK.isTouch) Input.lock();
-  g.story.radio('Kestrel, this is Orlova. Bird’s taking fire — get clear of the LZ! Contacts on the treeline!', 5.5);
+  g.story.radio('Kestrel, this is Orlova. Bird’s taking fire — Ravens on the roof! Clear them, then get inside!', 5.5);
   g.hud.hint(SDK.isTouch ? 'Left stick to <b>move</b> · drag right side to <b>look</b> · <b>FIRE</b> to shoot' : '<b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> shoot · <b>Right-click</b> aim · <b>R</b> reload', 7);
   g.combatPulse = 8; save();
 }
@@ -423,7 +427,7 @@ function renderStep(dt) {
   if (g.area.id === 'outdoor' && g.area.trees) { const R = g.treeDist || 400; for (const c of g.area.trees) { const v = (c.cx - camera.position.x) ** 2 + (c.cz - camera.position.z) ** 2 < R * R; c.meshes[0].visible = c.meshes[1].visible = v; } }
   updateLights(dt, t);
   // flashlight
-  P.flash.intensity = P.light ? 220 : 0;
+  P.flash.intensity = P.light ? 30 : 0;
   // post effects driven by gameplay
   const u = post.u; u.uTime.value = t;
   u.uExposure.value = g.area.id === 'outdoor' ? atmo.cur.exposure : 1.5;
@@ -435,8 +439,9 @@ function renderStep(dt) {
   // audio
   Audio.setListener(P.eye, P.yaw); Audio.geigerRate = Math.min(80, P.rate < 0.3 ? 0.4 : Math.pow(P.rate, 0.72) * 1.4); Audio.update(dt);
   g.hud.update(dt);
+  if (g.preRender) g.preRender(dt, t);
   renderer.info.reset();
-  post.render(scene, camera, intro ? null : g.weapons.scene, g.weapons.cam);
+  post.render(scene, camera, intro || g.hideVM ? null : g.weapons.scene, g.weapons.cam);
 }
 function onDeath() {
   Input.unlock(); g.setPaused(true, 'death'); SDK.gameplayStop();

@@ -3,6 +3,8 @@ import { CWorld } from '../core/physics.js';
 import { Batch, box, cyl, xf, plane, sphere } from '../gfx/geo.js';
 import { MAT } from '../gfx/materials.js';
 import * as P from './props.js';
+import { buildStairwell } from './stairwell.js';
+import { Placer } from '../gfx/models.js';
 
 // Legend: # wall, . floor, D doorway, L locked door, v blast door, E exit, S spawn, ^ stairs, l lamp, f flicker lamp,
 // b bed, k locker, K open locker, c cabinet, d desk, t table, g gurney, w wheelchair, i IV stand, s shelf, h chalkboard,
@@ -110,9 +112,9 @@ export const LEVELS = {
       rooms: [[10, 1, 69, 3, { wall: 'gold', h: 4.2, floor: 'tilefloor' }], [11, 5, 28, 17, { h: 6.5, wall: 'paintGrey', floor: 'tilefloor' }], [39, 5, 52, 18, { h: 14, wall: 'concrete', floor: 'cfloor' }], [38, 20, 69, 28, { h: 15, wall: 'concrete', floor: 'cfloor' }], [54, 5, 61, 11, { wall: 'tiles' }]],
       map: [
         '######################################################################',
-        '#.......#...........l.........l.........l.........l..........l......#',
-        '#.S.E...D...........................................................#',
-        '#..l....#.......f.........l.........l.........l.........l...........#',
+        '#.......#...........l.........l.........l.........l..X.......l.......#',
+        '#.S.E...D............................................X...............D',
+        '#..l....#.......f.........l.........l.........l......X..l............#',
         '#.......#####D############D###########D############D#######D##########',
         '#..k.k..#..QQQQQQQQQQQQQQ...#.......#.................#......#.......#',
         '#.......#...................#.R.R.R.#..Y..........Y...#.b..b.#.k.k.k.#',
@@ -174,7 +176,7 @@ export function buildInterior(id) {
   const def = LEVELS[id];
   const group = new THREE.Group(); group.name = id; group.visible = false;
   const world = new CWorld(6);
-  const batch = new Batch(0); const kit = new P.Kit(batch, world);
+  const batch = new Batch(0); const kit = new P.Kit(batch, world); kit.placer = new Placer();
   const area = { id, def, group, world, grids: [], triggers: [], spawns: [], npcs: [], loot: [], notes: [], artifacts: [], breakers: [], terminals: [], doors: [], vlights: [], shafts: [], stairs: [], masks: [], hot: [], sparks: [], spawn: null, exit: null, boss: null, lights: [] };
   const C = def.cell;
   const levelY = []; const OFF = 260;
@@ -187,7 +189,7 @@ export function buildInterior(id) {
     const isFloor = (ch) => !isWall(ch) && !isVoid(ch);
     const room = (i, j) => { let r = { h: L.h, wall: L.wall, floor: L.floor, ceil: L.ceil }; for (const [a, b, c, d, o] of L.rooms || []) if (i >= a && i <= c && j >= b && j <= d) r = Object.assign({}, r, o); return r; };
     const wx = (i) => ox + (i + 0.5) * C, wz = (j) => (j + 0.5) * C;
-    { const walk = new Uint8Array(W * Hh); for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const ch = at(i, j); walk[j * W + i] = isFloor(ch) && !'%RUYPQkKcs$Ogbdt'.includes(ch) ? 1 : 0; if (ch === 'L' || ch === 'v') walk[j * W + i] = 2; }
+    { const walk = new Uint8Array(W * Hh); for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const ch = at(i, j); walk[j * W + i] = isFloor(ch) && !'%RUYPQkKcs$OgbdtX'.includes(ch) ? 1 : 0; if (ch === 'L' || ch === 'v') walk[j * W + i] = 2; }
       area.grids.push({ W, H: Hh, ox, oy, C, walk, dist: new Int16Array(W * Hh), pi: -1, pj: -1 }); }
     // floors & ceilings (greedy rects)
     const greedy = (pred, keyf, emit) => {
@@ -223,13 +225,13 @@ export function buildInterior(id) {
         case 'E': area.exit = { x, z }; area.triggers.push({ x, z, r: 1.6, type: 'exit', label: 'Exit to the Zone' }); kit.frame(x, oy, z + C / 2 - 0.1, 0); kit.part(box(1.4, 2.4, 0.1), MAT.paintGreen, 0, 1.2, 0); break;
         case '^': { const s = { x, y: oy, z, level: li, idx: stairIdx++ }; area.stairs.push(s); area.triggers.push({ x, z, r: 1.4, type: 'stairs', s, label: li === 0 ? 'Descend' : 'Ascend' });
           kit.frame(x, oy, z, wallDir(i, j)); for (let k = 0; k < 6; k++) kit.part(box(1.3, 0.18, 0.25), MAT.dconcDark, 0, 0.09 - k * 0.0, -0.6 + k * 0.25 - 0.1, 0, 0, 0); kit.part(box(1.4, 0.05, 1.4), MAT.black, 0, 0.01, 0); break; }
-        case 'l': case 'f': { kit.frame(x, oy + r.h, z, 0); kit.part(box(0.25, 0.12, 1.3), ch === 'f' ? MAT.lamp : MAT.lamp, 0, -0.12, 0); kit.part(box(0.3, 0.05, 1.4), MAT.paintGrey, 0, -0.04, 0);
+        case 'l': case 'f': { kit.frame(x, oy + r.h, z, 0); if (kit.model('mounted_fluorescent_lights', 0, 0, 0, Math.PI / 2, 1.4)) kit.part(box(0.42, 0.012, 1.05), MAT.lamp, 0, -0.045, 0); else { kit.part(box(0.25, 0.12, 1.3), MAT.lamp, 0, -0.12, 0); kit.part(box(0.3, 0.05, 1.4), MAT.paintGrey, 0, -0.04, 0); }
           area.vlights.push({ x, y: oy + r.h - 0.5, z, color: id === 'plant' && li === 1 ? 0xffb080 : 0xffe8c0, intensity: r.h > 8 ? 140 : 42, range: r.h > 8 ? 32 : 16, flicker: ch === 'f' }); break; }
         case 'b': kit.frame(x, oy, z, wallDir(i, j) + (rr - 0.5) * 0.3); P.bed(kit, rr < 0.7); break;
         case 'k': { const [a, b, y] = toWall(i, j, 0.28); kit.frame(a, oy, b, y); P.locker(kit, false); break; }
         case 'K': { const [a, b, y] = toWall(i, j, 0.28); kit.frame(a, oy, b, y); P.locker(kit, true); area.masks.push([a + 0.3, oy + 0.04, b + 0.5, rr * 6, -1.5]); break; }
         case 'c': { const [a, b, y] = toWall(i, j, 0.25); kit.frame(a, oy, b, y); P.cabinet(kit); break; }
-        case 'd': kit.frame(x, oy, z, Math.PI + (rr - 0.5) * 0.2); P.desk(kit); break;
+        case 'd': kit.frame(x, oy, z, Math.PI + (rr - 0.5) * 0.2); P.desk(kit, id === 'school'); break;
         case 't': kit.frame(x, oy, z, rr * 0.4); P.table(kit); if (rr < 0.3) { kit.frame(x + 0.8, oy, z + 0.4); P.chairFallen(kit); } break;
         case 'g': kit.frame(x, oy, z, rr * 1.2); P.gurney(kit); break;
         case 'w': kit.frame(x, oy, z, rr * 6); P.wheelchair(kit); break;
@@ -252,6 +254,11 @@ export function buildInterior(id) {
         case '!': area.notes.push({ x, y: oy, z }); kit.frame(x, oy, z, rr * 6); P.table(kit, 0.9, 0.6); break;
         case 'a': area.artifacts.push({ x, y: oy + 0.6, z }); break;
         case 'r': kit.frame(x, oy, z, rr * 6); P.rubble(kit, 0.9); break;
+        case 'X': { // collapsed ceiling blocking the gallery
+          kit.frame(x, oy, z, (rr - 0.5) * 0.8); kit.part(box(C * 1.15, 0.35, C * 1.9, 2), MAT.dconcDark, 0, r.h * 0.42, 0, 0.95 + rr * 0.3, 0, 0.18);
+          P.rubble(kit, 0.95); kit.part(box(0.7, 0.45, 0.55, 1), MAT.dconc, 0.35, 0.22, -0.45, 0.3, 1, 0); kit.part(box(0.25, 0.25, 2.6, 1), MAT.rust, -0.2, 1.1, 0.1, 0.6, 0.4, 0.2);
+          for (let q = 0; q < 6; q++) kit.part(cyl(0.012, 0.012, 2.2, 4), MAT.rustDark, kit.r() - 0.5, 1.2 + kit.r() * 1.5, kit.r() - 0.5, kit.r() * 2, kit.r() * 3, kit.r());
+          world.add(x, oy + r.h / 2, z, C / 2, r.h / 2 + 0.2, C / 2, 0, 'wall'); break; }
         case '%': kit.frame(x, oy, z, 0); kit.part(box(C * 0.9, r.h, C * 0.9, 2), MAT.rebar, 0, r.h / 2, 0); kit.col(0, r.h / 2, 0, C * 0.45, r.h / 2, C * 0.45); break;
         case 'O': { const [a, b, y] = toWall(i, j, 0.2); area.breakers.push({ x: a, y: oy, z: b, yaw: y, on: false }); kit.frame(a, oy, b, y); kit.part(box(0.9, 1.4, 0.35), MAT.paintGrey, 0, 1.2, 0); break; }
         case 'C': area.terminals.push({ x, y: oy, z }); kit.frame(x, oy, z, Math.PI); P.console_(kit, 2.0); break;
@@ -269,13 +276,23 @@ export function buildInterior(id) {
           break; }
         case 'D': { if (r.h > 2.6) { const ns = isWall(at(i - 1, j)) && isWall(at(i + 1, j)); kit.frame(x, oy, z, ns ? 0 : Math.PI / 2); const lh = Math.max(0.3, Math.min(r.h, 4) - 2.5); kit.part(box(C, lh, C * 0.9, 2), MAT[r.wall] || MAT.dconc, 0, 2.5 + lh / 2, 0); kit.part(box(0.12, 2.5, 0.25), MAT.woodDark, -C / 2 + 0.06, 1.25, 0); kit.part(box(0.12, 2.5, 0.25), MAT.woodDark, C / 2 - 0.06, 1.25, 0); if (rr < 0.5) kit.part(box(0.05, 2.3, 1.0), MAT.paintGrey, C / 2 - 0.1, 1.15, 0.55, 0, 0, 0); } break; }
       }
+      // urbex clutter against walls: bags, boxes, boots, cans, tyres; junction boxes in the industrial areas
+      if (ch === '.' && (isWall(at(i, j - 1)) || isWall(at(i, j + 1)) || isWall(at(i - 1, j)) || isWall(at(i + 1, j)))) {
+        const q = kit.r();
+        if (q < 0.075) { const [a, b, y] = toWall(i, j, 0.4); kit.frame(a + (kit.r() - 0.5) * 0.6, oy, b + (kit.r() - 0.5) * 0.6, y); const c = ['trashbag', 'cardboard_box_01', 'rubber_boots', 'cement_bag', 'russian_food_cans_01', 'old_tyre', 'metal_jerrycan_green', 'trashbag', 'cardboard_box_01'][(kit.r() * 9) | 0];
+          if (c === 'old_tyre') kit.model(c, 0, 0.083, 0, kit.r() * 6, 1, Math.PI / 2); else kit.model(c, 0, 0, 0, kit.r() * 6, c === 'cardboard_box_01' ? 1.4 : 1); }
+        else if (q < 0.11 && (id === 'plant' || id === 'bunker')) { const [a, b, y] = toWall(i, j, 0.06); kit.frame(a, oy + 1.45, b, y); kit.model('power_box_01', 0, 0, 0, 0, 1.3); }
+        else if (q < 0.13 && id === 'hospital') { const [a, b, y] = toWall(i, j, 0.3); kit.frame(a, oy, b, y); kit.model('medical_box', 0, 0, 0, kit.r() * 6, 1); }
+      }
       // pipes along walls in the plant/bunker
       if ((id === 'plant' || id === 'bunker') && (i + j * 3) % 11 === 0 && isWall(at(i, j - 1))) { kit.frame(x, oy + Math.min(r.h - 0.6, 3.2), z - C / 2 + 0.3, 0); P.pipeRun(kit, C + 0.02, 0.12, MAT.rust); }
     }
     // stairs pairing across levels resolved by idx in game logic
   });
   area.levelY = levelY; area.OFF = OFF;
+  if (id === 'plant') buildStairwell(area, kit, batch, world, group, { x0: 105, z0: 2.85, doorZ0: 3.0, doorZ1: 4.5 });
   if (area.masks.length) P.gasMaskField(group, area.masks);
+  kit.placer.build(group);
   area.static = batch.build(group, { shadow: true, receive: true });
   return area;
 }

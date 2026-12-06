@@ -76,6 +76,23 @@ export async function loadTextures(q, onProgress) {
   buildMaterials();
 }
 
+// ChNPP "golden corridor": anodised, ribbed aluminium cladding panels with grime streaks (procedural)
+function goldPanels() {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+  const n = document.createElement('canvas'); n.width = n.height = N; const y = n.getContext('2d'); const nd = y.createImageData(N, N);
+  const g = x.createLinearGradient(0, 0, 0, N); g.addColorStop(0, '#d8b56a'); g.addColorStop(0.5, '#c9a258'); g.addColorStop(1, '#b38c48'); x.fillStyle = g; x.fillRect(0, 0, N, N);
+  const P = N / 3, R = P / 12;
+  for (let i = 0; i < N; i++) { const k = (i % P) / P; const rib = Math.cos((i % R) / R * Math.PI * 2); x.fillStyle = `rgba(${rib > 0 ? 255 : 60},${rib > 0 ? 230 : 40},${rib > 0 ? 160 : 10},${0.07 * Math.abs(rib)})`; x.fillRect(i, 0, 1, N); if (k < 0.012) { x.fillStyle = 'rgba(40,28,10,0.8)'; x.fillRect(i, 0, 1, N); } }
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const nx = (i % P) / P < 0.012 ? -0.8 : -Math.sin((i % R) / R * Math.PI * 2) * 0.45; const o = (j * N + i) * 4; nd.data[o] = 128 + nx * 127; nd.data[o + 1] = 128; nd.data[o + 2] = 255; nd.data[o + 3] = 255; }
+  y.putImageData(nd, 0, 0);
+  x.fillStyle = 'rgba(30,20,8,0.9)'; x.fillRect(0, N * 0.995, N, 2);
+  for (let i = 0; i < 70; i++) { const sx = Math.random() * N, len = 20 + Math.random() * 160; const gr = x.createLinearGradient(0, 0, 0, len); gr.addColorStop(0, 'rgba(50,38,20,0.35)'); gr.addColorStop(1, 'rgba(50,38,20,0)'); x.fillStyle = gr; x.fillRect(sx, 0, 1 + Math.random() * 3, len); }
+  for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '255,240,200' : '40,30,15'},${Math.random() * 0.25})`; x.fillRect(Math.random() * N, Math.random() * N, 1, 2 + Math.random() * 6); }
+  const gb = x.createLinearGradient(0, N * 0.8, 0, N); gb.addColorStop(0, 'rgba(40,32,20,0)'); gb.addColorStop(1, 'rgba(40,32,20,0.5)'); x.fillStyle = gb; x.fillRect(0, N * 0.8, N, N * 0.2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  const tn = new THREE.CanvasTexture(n); tn.wrapS = tn.wrapT = THREE.RepeatWrapping; tn.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({ map: t, normalMap: tn, normalScale: new THREE.Vector2(0.8, 0.8), color: 0xffffff, metalness: 0.85, roughness: 0.38, envMapIntensity: 1.2 });
+}
 function std(key, o = {}) {
   const t = TEX[key] || {};
   const m = new THREE.MeshStandardMaterial({
@@ -122,7 +139,7 @@ function buildMaterials() {
     grate: std('grate', { metal: 0.9, color: 0xaaa49a }),
     mud: std('mud'),
     forest: std('forest'),
-    gold: std('rust', { metal: 1, color: 0xe0b060, rough: 0.55, env: 1.4, noNormal: false }),
+    gold: goldPanels(),
     glass: new THREE.MeshStandardMaterial({ color: 0x0b0f10, roughness: 0.08, metalness: 0.2, envMapIntensity: 1.6 }),
     black: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 }),
     rubber: new THREE.MeshStandardMaterial({ color: 0x2e3328, roughness: 0.72, map: TEXC.grime }),

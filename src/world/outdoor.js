@@ -6,6 +6,8 @@ import { facadeMat } from '../gfx/facade.js';
 import { Terrain, fbm } from './terrain.js';
 import { POI, ROADS, RAIL, WATER, HALF } from './mapdata.js';
 import * as P from './props.js';
+import { buildRoof } from './roof.js';
+import { Placer } from '../gfx/models.js';
 
 export function buildOutdoor(q) {
   const group = new THREE.Group(); group.name = 'outdoor';
@@ -16,7 +18,7 @@ export function buildOutdoor(q) {
   if (q.grass) group.add(terrain.makeGrass());
   const H = terrain.heightAt;
   const batch = new Batch(160);
-  const kit = new P.Kit(batch, world);
+  const kit = new P.Kit(batch, world); kit.placer = new Placer();
   const foot = []; // building footprints for vegetation exclusion [x0,z0,x1,z1]
   const area = { id: 'outdoor', group, world, terrain, triggers: [], spots: {}, lights: [], loot: [], fires: [], sparks: [], shafts: [] };
 
@@ -140,7 +142,8 @@ export function buildOutdoor(q) {
     area.triggers.push({ x: ab.door.x, z: ab.door.z - 0.8, r: 2.6, type: 'door', to: 'plant', label: 'Enter ChNPP Administrative Building' }); }
   building(150, 145, 150, 70, 30, fIndustrial);                 // units 1-2 main block
   building(150, 145, 40, 30, 52, fIndustrial, 0, false);         // reactor hall 1-2 (tall)
-  building(320, 145, 130, 70, 30, fIndustrial);                 // unit 3
+  { const b3 = building(320, 145, 130, 70, 30, fIndustrial);    // unit 3 (+ walkable roof, start of the game)
+    buildRoof(area, kit, batch, world, group, b3); }
   building(300, 145, 40, 30, 50, fIndustrial, 0, false);
   building(230, 108, 300, 20, 22, fIndustrial2);                // turbine hall (north)
   building(230, 92 + 100, 280, 12, 40, fIndustrial2);           // deaerator band (south)
@@ -248,7 +251,7 @@ export function buildOutdoor(q) {
   for (const w of WATER) { const g = new THREE.PlaneGeometry(w.x1 - w.x0 + 60, w.z1 - w.z0 + 60); g.rotateX(-Math.PI / 2); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w.x1 - w.x0) / 12, uv.getY(i) * (w.z1 - w.z0) / 12);
     const m = new THREE.Mesh(g, MAT.water); m.position.set((w.x0 + w.x1) / 2, w.y, (w.z0 + w.z1) / 2); m.receiveShadow = true; group.add(m); }
 
-  const meshes = batch.build(group, { shadow: true, receive: true });
+  const meshes = batch.build(group, { shadow: true, receive: true }); kit.placer.build(group);
   area.static = meshes;
   // map boundary is enforced by radiation + collision walls
   for (const [x, z, hx, hz] of [[0, -HALF + 20, HALF, 2], [0, HALF - 20, HALF, 2], [-HALF + 20, 0, 2, HALF], [HALF - 20, 0, 2, HALF]]) world.add(x, 10, z, hx, 30, hz);

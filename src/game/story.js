@@ -8,7 +8,7 @@ import { rollLoot, NOTES, ARTIFACTS, ITEMS, WEAPONS, AMMO } from './data.js';
 
 // ============================ quests ============================
 export const STAGES = [
-  { t: 'Touchdown', d: 'Survive the ambush at the landing zone', target: () => POI.lz },
+  { t: 'Touchdown', d: 'Clear the roof of Unit 3', target: () => POI.roof },
   { t: 'The Old Man', d: "Find Petro's hut — follow the chimney smoke west", target: () => ({ x: POI.hut.x, z: POI.hut.z }) },
   { t: 'Hospital No. 126', d: "Find Dr. Kovalenko's expedition log inside Hospital No. 126", target: (S) => S.area === 'hospital' ? null : POI.hospital.door },
   { t: 'Children of the Mask', d: 'Recover the triangulation receiver from Middle School No. 3', target: (S) => S.area === 'school' ? null : POI.school.door },
@@ -22,7 +22,7 @@ export function newState(ng = 0, keep = null) {
   const S = {
     v: 3, stage: 0, sub: 0, flags: {}, area: 'outdoor', pos: null, hp: 100, dose: 0, filter: 120, mask: false,
     weap: { knife: { own: true, mag: 0, up: 0 }, pm: { own: true, mag: 8, up: 0 }, toz: { own: false, mag: 2, up: 0 }, ak: { own: false, mag: 30, up: 0 }, svd: { own: false, mag: 10, up: 0 } },
-    ammo: { '9x18': 24, '12g': 0, '5.45': 0, '7.62': 0 }, items: { medkit: 1, antirad: 1, filter: 1, grenade: 1, vodka: 0 }, cash: 150, armor: 0, arts: {}, notes: {},
+    ammo: { '9x18': 16, '12g': 0, '5.45': 0, '7.62': 0 }, items: { medkit: 1, antirad: 1, filter: 1, grenade: 1, vodka: 0 }, cash: 150, armor: 0, arts: {}, notes: {},
     looted: {}, killed: {}, cleared: {}, side: {}, kills: 0, time: 0, ng, ending: null, daily: '', streak: 0, cur: 'pm', intro: false,
   };
   if (keep) { S.weap = keep.weap; S.armor = keep.armor; S.arts = keep.arts; S.cash = keep.cash; S.notes = keep.notes; S.streak = keep.streak; S.daily = keep.daily; for (const k in S.weap) S.weap[k].mag = WEAPONS[k].mag || 0; }
@@ -34,7 +34,7 @@ const ART_FOR = { hospital: 'lullaby', school: 'mothwing', plant: 'ember' };
 
 // outdoor encounters: [id, x, z, triggerR, cond(S), spawns[[kind, dx, dz]], respawnMin]
 const ENC = [
-  ['lz', -105, -165, 999, (S) => S.stage === 0, [['husk', 28, 22], ['husk', 32, -8], ['husk', -26, 24], ['raven', -14, -30], ['raven', 22, -30], ['hound', 40, 12], ['husk', -32, -6]], 0],
+  ['roof', 352, 157, 999, (S) => S.stage === 0 && !S.flags.roofClear, [['raven', -16, -17.5], ['raven', 8.5, -20.5], ['raven', 20.5, -5.5], ['raven', -23.5, 9.5]], 0],
   ['stele', -132, -268, 55, (S) => S.stage >= 2, [['hound', 10, -20], ['hound', -12, -22], ['hound', 0, -28]], 8],
   ['hosp', -175, -330, 50, (S) => S.stage >= 2, [['husk', 10, 6], ['husk', -14, 4], ['husk', 20, -4], ['wraith', -24, 10]], 8],
   ['square', -262, -448, 60, (S) => S.stage >= 3, [['raven', 10, 8], ['raven', -12, 6], ['raven', 4, -16], ['husk', 20, 20], ['husk', -20, 18]], 10],
@@ -61,7 +61,7 @@ export class Director {
     for (const [k, dx, dz, tag] of list) {
       if (tag && g.S.killed[tag]) continue;
       const x = cx + dx + (Math.random() - 0.5) * 3, z = cz + dz + (Math.random() - 0.5) * 3; const y = w.ground(x, z, 200);
-      out.push(g.enemies.spawn(k, x, y, z, { wander, tag }));
+      out.push(g.enemies.spawn(k, x, y, z, id === 'roof' ? { wander: false, tag, hp: 45, dmgMul: 0.5, yaw: Math.atan2(x - 352, z - 157) } : { wander, tag }));
     }
     this.active[id] = out; return out;
   }
@@ -73,7 +73,7 @@ export class Director {
         if (this.active[id]) { if (this.active[id].every((en) => en.dead || !en.active)) { delete this.active[id]; S.cleared[id] = S.time; this.onCleared(id); } continue; }
         const c = S.cleared[id]; if (c !== undefined && (!resp || S.time - c < resp * 60)) continue;
         if (!cond(S)) continue;
-        if ((P.pos.x - x) ** 2 + (P.pos.z - z) ** 2 < r * r) { this.spawnGroup(id, list, x, z, id !== 'lz'); if (id === 'ambush') g.story.ambush(); }
+        if ((P.pos.x - x) ** 2 + (P.pos.z - z) ** 2 < r * r) { this.spawnGroup(id, list, x, z, id !== 'roof'); if (id === 'ambush') g.story.ambush(); }
       }
       // ambient population
       this.ambT -= dt;
@@ -111,7 +111,7 @@ export class Director {
   onAggro() { this.g.combatPulse = 6; }
   onCleared(id) {
     const g = this.g, S = g.S;
-    if (id === 'lz' && S.stage === 0) { g.story.setStage(1); g.story.radio("Kestrel, this is Orlova. Good work. There's a samosel — an old resettler called Petro — two hundred metres west. Look for chimney smoke. He knows the Zone.", 7); }
+    if (id === 'roof' && S.stage === 0) { S.flags.roofClear = 1; g.story.refreshObjective(); g.story.radio("Roof's clear. Get inside, Kestrel — the stairwell hatch is by the stack. Work your way west through the deaerator gallery to the Admin Building. Keep your mask handy.", 7); }
     if (id === 'ambush') { S.flags.sychBetrayed = 1; g.hud.notify('Sych sold you out to the Ravens.', 4); g.story.refreshObjective(); g.story.spawnOutdoorNpcs(); }
   }
 }
@@ -128,6 +128,11 @@ export class Story {
   objective() {
     const S = this.S; const st = STAGES[Math.min(S.stage, STAGES.length - 1)]; let d = st.d, target = st.target(S);
     if (S.stage === 4 && S.flags.sychRoute && !S.flags.sychBetrayed) d = "Follow Sych's path to the old pumping station in the Red Forest";
+    if (S.stage === 0) {
+      if (S.area === 'plant') { d = 'Find a way through the plant to the Administrative Building exit'; target = this.g.area.exit || null; }
+      else if (S.flags.roofClear) { d = 'Take the stairwell down into Unit 3'; target = POI.roof.door; }
+      else d = 'Clear the roof — Ravens are firing on the helicopter';
+    }
     if (S.stage === 5) { d = !S.flags.metNadia ? 'Find the operator inside the Duga bunker' : !S.flags.triangulated ? 'Patch the receiver into the server-room console' : 'Talk to Nadia'; if (S.area !== 'bunker') target = POI.dugaBunker.door; }
     if (S.stage === 6 && S.area === 'plant') { d = !S.flags.az5 ? 'Reach Control Room 4 and reroute the backup power' : !S.flags.breakers ? `Throw the breakers in the transformer hall (${this.breakersOn()}/3)` : !S.flags.lowerDoor ? 'Find the stairs to the bunker level beneath the turbine hall' : 'Open the blast door to the Elephant’s Foot'; target = this.plantTarget(); }
     if (S.stage === 7 && S.area !== 'plant') { target = POI.ab.door; }
@@ -148,8 +153,8 @@ export class Story {
     const g = this.g, S = this.S; this.inter.length = 0; for (const m of this.extra) m.parent && m.parent.remove(m); this.extra.length = 0; this.npcs = {}; this.yuri = null;
     const add = (o) => { this.inter.push(o); return o; };
     if (A.id === 'outdoor') {
-      for (const t of A.triggers) if (t.type === 'door') add({ x: t.x, y: g.area.terrain.heightAt(t.x, t.z), z: t.z, r: t.r, label: t.label, act: () => g.goArea(t.to) });
-      for (const l of A.loot) this.lootSpot(l.id, l.x, A.terrain.heightAt(l.x, l.z), l.z, l.table, l.kind === 'bag');
+      for (const t of A.triggers) if (t.type === 'door') add({ x: t.x, y: t.y ?? g.area.terrain.heightAt(t.x, t.z), z: t.z, r: t.r, label: t.label, cond: t.entry === 'roof' ? () => !!S.flags.roofClear || S.stage > 0 : undefined, act: () => g.goArea(t.to, false, t.entry) });
+      for (const l of A.loot) this.lootSpot(l.id, l.x, l.y ?? A.terrain.heightAt(l.x, l.z), l.z, l.table, l.kind === 'bag');
       const extra = [[-188, -340, 'crate'], [-352, -352, 'crate'], [-170, -705, 'mil'], [-20, -70, 'crate'], [-60, -110, 'crate'], [118, 432, 'mil'], [560, 352, 'crate'], [-262, -440, 'bag'], [-225, -492, 'bag'], [-330, 55, 'mil'], [368, 30, 'crate'], [512, 296, 'mil'], [-120, -560, 'bag'], [190, 70, 'crate'], [-235, -760, 'mil'], [-380, -462, 'bag'], [-410, -540, 'crate'], [-100, -470, 'bag'], [70, 250, 'bag'], [600, 470, 'mil']];
       extra.forEach(([x, z, t], i) => this.lootSpot('ox' + i, x, A.terrain.heightAt(x, z), z, t === 'bag' ? 'bag' : t, true));
       const h = A.spots.hut;
@@ -162,8 +167,9 @@ export class Story {
       this.spawnOutdoorNpcs();
     } else {
       const lvl = (y) => (y < -5 ? 1 : 0);
-      if (A.exit) add({ x: A.exit.x, y: 0, z: A.exit.z, r: 2, label: 'Exit to the Zone', act: () => g.goArea('outdoor') });
-      A.stairs.forEach((s, i) => { const other = A.stairs[i ^ 1]; if (!other) return; add({ x: s.x, y: s.y, z: s.z, r: 1.8, tag: 'stairs' + s.level, label: s.level === 0 ? 'Descend the stairs' : 'Climb the stairs', act: () => g.teleport(other.x + 1.6, other.y, other.z, other.level === 0 ? Math.PI : 0) }); });
+      if (A.exit) add({ x: A.exit.x, y: 0, z: A.exit.z, r: 2, label: A.id === 'plant' ? 'Exit — Administrative Building' : 'Exit to the Zone', act: () => g.goArea('outdoor') });
+      if (A.roofExit) add({ x: A.roofExit.x, y: A.roofExit.y, z: A.roofExit.z, r: 1.7, label: 'Climb out onto the roof', act: () => g.goArea('outdoor', false, 'roof') });
+      A.stairs.forEach((s, i) => { const other = A.stairs[i ^ 1]; if (!other) return; add({ x: s.x, y: s.y, z: s.z, r: 1.8, tag: 'stairs' + s.level, label: s.level === 0 ? 'Descend the stairs' : 'Climb the stairs', act: () => { if (A.id === 'plant' && s.level === 0 && !S.flags.breakers) { g.hud.notify('A flooded grate seals the stairs down — the pumps need power', 3.5); Audio.play('dry'); return; } g.teleport(other.x + 1.6, other.y, other.z, other.level === 0 ? Math.PI : 0); } }); });
       A.loot.forEach((l, i) => this.lootSpot(A.id + '_l' + i, l.x, l.y, l.z, l.kind === 'med' ? 'med' : 'crate', false));
       A.notes.forEach((n, i) => { const id = A.id + '_' + i; if (!NOTES[id]) return; add({ x: n.x, y: n.y, z: n.z, r: 1.8, tag: 'note' + i, label: 'Read: ' + NOTES[id].title, act: () => this.readNote(id), cond: () => true }); this.mesh(box(0.22, 0.02, 0.3), MAT.paper, n.x, n.y + 0.79, n.z); });
       A.artifacts.forEach((a) => { if (ART_FOR[A.id]) this.artifactSpot(ART_FOR[A.id], a.x, a.y, a.z); });
@@ -181,9 +187,10 @@ export class Story {
         A.spawns.forEach((s, i) => {
           if (s.boss) {
             if (A.id === 'school' && !S.killed.maskborn) list.push(g.enemies.spawn('maskborn', s.x, s.y, s.z, { tag: 'maskborn', wander: false }));
-            if (A.id === 'plant' && s.y > -5 && !S.killed.stoker) list.push(g.enemies.spawn('brute', s.x, s.y, s.z, { tag: 'stoker', wander: false, hp: 1300 }));
+            if (A.id === 'plant' && s.y > -5 && !S.killed.stoker && S.stage >= 6) list.push(g.enemies.spawn('brute', s.x, s.y, s.z, { tag: 'stoker', wander: false, hp: 1300 }));
             return;
           }
+          if (A.id === 'plant' && S.stage < 6) { if (i % 3 === 2) return; list.push(g.enemies.spawn(i % 4 === 1 ? 'raven' : 'husk', s.x, s.y, s.z, { wander: true, hp: 70, dmgMul: 0.7 })); return; }
           const kinds = INTERIOR_KINDS[A.id][lvl(s.y)] || INTERIOR_KINDS[A.id][0];
           list.push(g.enemies.spawn(kinds[i % kinds.length], s.x, s.y, s.z, { wander: true }));
         });
@@ -363,7 +370,7 @@ export class Story {
       this.mesh(sphere(1.4, 12, 8), MAT.corium, f.x + 0.4, f.y + 0.5, f.z - 0.6).scale.set(1.3, 0.5, 1.1);
       this.footPos = f; A.hot.push({ x: f.x, z: f.z, r: 4, v: 2400, y: f.y });
       A.vlights.push({ x: f.x, y: f.y + 3, z: f.z, color: 0xff7a30, intensity: 30, range: 26, flicker: true });
-      if (!S.killed.shepherd) this.inter.push({ x: f.x, y: f.y, z: f.z - 9, r: 7, tag: 'arena', auto: true, act: (o) => { o.done = true; this.startBoss(); } });
+      if (!S.killed.shepherd) this.inter.push({ x: f.x, y: f.y, z: f.z - 4, r: 4.5, tag: 'arena', auto: true, act: (o) => { o.done = true; this.startBoss(); } });
       else this.inter.push({ x: f.x, y: f.y, z: f.z - 5, r: 3, tag: 'endagain', label: 'The chamber is silent', act: () => {} });
       // toxic spores in the bunker-level dorms
       g.director.gasCloud(A.OFF + 31 * 1.5, A.levelY[1], 4 * 1.5, 6, 1e9, true, 7); g.director.gasCloud(A.OFF + 33 * 1.5, A.levelY[1], 6.5 * 1.5, 4, 1e9, true, 7);

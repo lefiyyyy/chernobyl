@@ -2,6 +2,7 @@
 export const HALF = 800;
 export const POI = {
   lz: { x: -105, z: -165, name: 'Landing Zone' },
+  roof: { x: 352, z: 157, y: 31, name: 'Unit 3 Roof', door: { x: 376, z: 170 } },
   hut: { x: -168, z: -212, name: "Petro's Hut" },
   sign: { x: -132, z: -268, name: 'Pripyat Stele' },
   hospital: { x: -175, z: -352, w: 58, d: 16, h: 15.1, name: 'Hospital No. 126', door: { x: -175, z: -343.4 } },

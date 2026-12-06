@@ -4,6 +4,7 @@ import { Audio } from '../core/audio.js';
 import { MAT, TEXC } from '../gfx/materials.js';
 import { box, cyl, sphere, capsule, xf, merge, torus } from '../gfx/geo.js';
 import { WEAPONS, WEAPON_ORDER } from './data.js';
+import { MODELS, modelGroup } from '../gfx/models.js';
 
 // ---------- procedural first-person viewmodels ----------
 function M(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m; }
@@ -54,8 +55,21 @@ function buildViewmodel(id, mats) {
     mag = M(box(0.03, 0.1, 0.07), dark, 0, -0.065, -0.1, -0.2, 0, 0); g.add(mag);
     hands = arms(g, mats, new THREE.Vector3(0, -0.03, -0.4), new THREE.Vector3(0, -0.07, 0.04)); muzzle.set(0, 0.02, -0.83);
   }
+  let slide = null;
+  const scan = id === 'pm' ? 'service_pistol' : id === 'svd' ? 'bolt_action_rifle_7_62' : null;
+  if (scan && MODELS[scan]) {
+    // replace the blocky gun (keep the procedural arms) with the photoscanned model
+    const keep = new Set(); hands.r.traverse((o) => keep.add(o)); if (hands.l) hands.l.traverse((o) => keep.add(o));
+    for (const c of [...g.children]) if (!keep.has(c)) g.remove(c);
+    const holder = new THREE.Group(); holder.rotation.y = Math.PI / 2;
+    for (const p of MODELS[scan].parts) { if (/magazine/.test(p.name || '')) continue; const m = new THREE.Mesh(p.geo, p.mat); m.name = p.name || ''; holder.add(m); if (/slide/.test(m.name)) slide = m; }
+    holder.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(holder);
+    if (id === 'pm') holder.position.set(-(b.min.x + b.max.x) / 2, 0.045 - b.max.y, -0.2 - b.min.z);
+    else { holder.position.set(-(b.min.x + b.max.x) / 2, 0.02, -0.86 - b.min.z); }
+    g.add(holder); mag = null;
+  }
   g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
-  return { group: g, muzzle, mag, magHome: mag ? mag.position.clone() : null, hands };
+  return { group: g, muzzle, mag, magHome: mag ? mag.position.clone() : null, hands, slide, slideHome: slide ? slide.position.clone() : null };
 }
 const POSES = {
   knife: { hip: [0.2, -0.2, -0.36], ads: [0.2, -0.2, -0.36], rot: [0.2, 0.25, -0.35] },
@@ -68,12 +82,12 @@ const POSES = {
 export class Weapons {
   constructor(game) {
     this.g = game; this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
-    this.hemi = new THREE.HemisphereLight(0xc8d0d0, 0x302820, 0.8); this.scene.add(this.hemi);
+    this.hemi = new THREE.HemisphereLight(0xc8d0d0, 0x302820, 0.8); this.scene.add(this.hemi); this.scene.environment = game.scene.environment; this.scene.environmentIntensity = 0.6;
     this.key = new THREE.DirectionalLight(0xfff0e0, 0.9); this.key.position.set(-0.5, 1, 0.6); this.scene.add(this.key);
     this.flashL = new THREE.PointLight(0xffb060, 0, 3, 2); this.flashL.position.set(0.1, -0.05, -0.6); this.scene.add(this.flashL);
     this.torch = new THREE.SpotLight(0xfff1dc, 0, 4, 0.9, 0.6, 1); this.torch.position.set(0.15, 0, 0.2); this.torch.target.position.set(0, -0.1, -1); this.scene.add(this.torch); this.scene.add(this.torch.target);
     const mats = {
-      gun: new THREE.MeshStandardMaterial({ color: 0x2a2b2c, roughness: 0.42, metalness: 0.85, map: MAT.rustDark.map, normalMap: MAT.rustDark.normalMap }),
+      gun: new THREE.MeshStandardMaterial({ color: 0x45484a, roughness: 0.45, metalness: 0.6, map: MAT.rustDark.map, normalMap: MAT.rustDark.normalMap }),
       dark: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7, metalness: 0.4 }),
       wood: new THREE.MeshStandardMaterial({ color: 0x8a4a28, roughness: 0.5, metalness: 0, map: MAT.woodDark.map, normalMap: MAT.woodDark.normalMap }),
       mag: new THREE.MeshStandardMaterial({ color: 0x5a2a18, roughness: 0.55, metalness: 0.2 }),
@@ -90,7 +104,7 @@ export class Weapons {
     this.cur = 'knife'; this.next = null; this.switchT = 0; this.fireT = 0; this.reloadT = 0; this.ads = 0; this.kick = 0; this.swayX = 0; this.swayY = 0; this.meleeT = 0; this.flashT = 0;
     this.spreadAdd = 0; this.burst = 0; this.dryT = 0; this.grenades = []; this.throwT = 0;
     this._d = new THREE.Vector3(); this._v = new THREE.Vector3(); this._u = new THREE.Vector3();
-    const gm = new THREE.Mesh(merge([xf(sphere(0.05, 8, 6), 0, 0, 0, 0, 0, 0, 1, 1.2, 1), xf(cyl(0.012, 0.012, 0.04, 6), 0, 0.07, 0)]), MAT.olive); this.nadeProto = gm;
+    const gm = new THREE.Mesh(merge([xf(sphere(0.05, 8, 6), 0, 0, 0, 0, 0, 0, 1, 1.2, 1), xf(cyl(0.012, 0.012, 0.04, 6), 0, 0.07, 0)]), MAT.olive); this.nadeProto = modelGroup('stick_grenade') || gm;
     this.vm.knife.group.visible = true;
   }
   get def() { return WEAPONS[this.cur]; }
@@ -172,7 +186,7 @@ export class Weapons {
   }
   shoot() {
     const g = this.g, p = g.player, d = this.def, st = this.state;
-    st.mag--; this.fireT = d.rate; this.kick = 1; this.flashT = 0.05; this.burst++; g.hud.dirty = true;
+    st.mag--; this.fireT = d.rate; this.kick = 1; this.flashT = 0.05; this.slideT = 1; this.burst++; g.hud.dirty = true;
     Audio.play(d.sound, { vol: d.sound === 'pistol' ? 0.8 : 0.95, vary: 0.06, important: true });
     if (st.mag === 0 && this.cur !== 'toz') Audio.play('dry', { vol: 0.25, delay: 0.1 });
     p.noise = 60;
@@ -240,13 +254,15 @@ export class Weapons {
     // melee swing
     if (this.swing > 0) { this.swing = Math.max(0, this.swing - dt * 2.8); const s = Math.sin((1 - this.swing) * Math.PI); x -= s * 0.18; z -= s * 0.12; ry += s * 1.0; rz -= s * 0.6; }
     v.group.position.set(x, y, z); v.group.rotation.set(rx, ry, rz);
-    // muzzle flash
+    // muzzle flash (+ pistol slide cycling)
+    if (v.slide) { this.slideT = Math.max(0, (this.slideT || 0) - dt * 14); const st = this.g.S && this.g.S.weap[this.cur]; v.slide.position.copy(v.slideHome); v.slide.position.x -= (this.slideT > 0 ? Math.sin(this.slideT * Math.PI) : 0) * 0.028 + (st && st.mag === 0 ? 0.028 : 0); }
     this.flashT -= dt;
     if (this.flashT > 0 && !d.melee) { this.flashMesh.visible = !scoped; this.flashMesh.position.copy(v.muzzle).applyEuler(v.group.rotation).add(v.group.position); this.flashMesh.rotation.z = Math.random() * 6; const s = d.sound === 'shotgun' ? 0.3 : d.sound === 'pistol' ? 0.13 : 0.2; this.flashMesh.scale.set(s, s, s); this.flashL.intensity = 6; }
     else { this.flashMesh.visible = false; this.flashL.intensity = 0; }
     // lighting to match world
-    this.hemi.intensity = outdoor ? 0.75 * sun : 0.12; this.key.intensity = outdoor ? 0.9 * sun : 0.08;
-    this.torch.intensity = p.light ? 2.2 : 0;
+    this.hemi.intensity = outdoor ? 1.1 + 0.6 * sun : 0.32; this.key.intensity = outdoor ? 0.5 + 1.6 * sun : 0.18;
+    this.scene.environment = g.scene.environment; this.scene.environmentIntensity = outdoor ? 0.7 : 0.18;
+    this.torch.intensity = p.light ? 3.5 : 0;
     // FOV
     const base = g.fov; g.camera.fov = base / p.zoom; g.camera.updateProjectionMatrix();
     this.cam.fov = 58 - a * 10; this.cam.updateProjectionMatrix();

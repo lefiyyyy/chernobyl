@@ -14,7 +14,7 @@ export class Player {
     this.kick = new THREE.Vector2(); this.recoilV = new THREE.Vector2(); this.fallStart = 0; this.inside = false; this.noise = 0;
     this.armor = 0; this.arts = {}; this.zoom = 1; this.speedMul = 1; this.godMode = false; this.lastHitDir = 0; this.vodka = 0;
     this.fwd = new THREE.Vector3(); this.right = new THREE.Vector3(); this.eye = new THREE.Vector3();
-    this.flash = new THREE.SpotLight(0xfff1dc, 0, 42, 0.52, 0.55, 1.6); this.flash.position.set(0, 0, 0); this.flash.target.position.set(0, 0, -1);
+    this.flash = new THREE.SpotLight(0xfff1dc, 0, 40, 0.5, 0.6, 1.35); this.flash.position.set(0, 0, 0); this.flash.target.position.set(0, 0, -1);
     camera.add(this.flash); camera.add(this.flash.target);
   }
   get hpMax() { return Math.max(25, 100 + (this.arts.heart ? 25 : 0) - Math.min(75, this.dose / 12)); }
